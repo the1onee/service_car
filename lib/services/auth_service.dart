@@ -321,8 +321,8 @@ class AuthService {
 
       await _awaitSignedIn(user);
 
-      final name =
-          phone.isNotEmpty ? prettyIraqiPhone(phone) : email.split('@').first;
+      // لا نضع رقم الهاتف كاسم؛ شاشة إكمال الملف تطلب اسماً حقيقياً.
+      final name = phone.isNotEmpty ? '' : email.split('@').first;
       await _writeCustomerProfile(
         user: user,
         phone: phone,

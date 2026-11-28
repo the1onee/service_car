@@ -197,24 +197,9 @@ class _ProviderAccountViewState extends State<ProviderAccountView> {
                   ],
                 ),
                 const SizedBox(height: 20),
+                const AccountSectionLabel('بياناتي'),
                 AccountMenuCard(
                   children: [
-                    AccountTile(
-                      icon: Icons.assignment_outlined,
-                      title: 'الطلبات',
-                      onTap: widget.onOpenOrders,
-                    ),
-                    const Divider(height: 1),
-                    AccountTile(
-                      icon: Icons.account_balance_wallet_outlined,
-                      title: 'المحفظة',
-                      onTap: widget.onOpenWallet,
-                    ),
-                    if (widget.midMenuTiles.isNotEmpty) ...[
-                      const Divider(height: 1),
-                      ...widget.midMenuTiles,
-                    ],
-                    const Divider(height: 1),
                     AccountTile(
                       icon: Icons.phone_outlined,
                       title: AppStrings.phone,
@@ -239,11 +224,42 @@ class _ProviderAccountViewState extends State<ProviderAccountView> {
                               : me.address),
                       onTap: _savingAddress ? () {} : _editAddress,
                     ),
+                  ],
+                ),
+                const SizedBox(height: 16),
+                const AccountSectionLabel('عملي'),
+                AccountMenuCard(
+                  children: [
+                    AccountTile(
+                      icon: Icons.assignment_outlined,
+                      title: 'الطلبات',
+                      onTap: widget.onOpenOrders,
+                    ),
                     const Divider(height: 1),
-                    const AccountThemeTile(),
-                    const Divider(height: 1),
-                    const AccountSoundTile(),
-                    const Divider(height: 1),
+                    AccountTile(
+                      icon: Icons.account_balance_wallet_outlined,
+                      title: 'المحفظة',
+                      onTap: widget.onOpenWallet,
+                    ),
+                    if (widget.midMenuTiles.isNotEmpty) ...[
+                      const Divider(height: 1),
+                      ...widget.midMenuTiles,
+                    ],
+                  ],
+                ),
+                const SizedBox(height: 16),
+                const AccountSectionLabel('إعدادات التطبيق'),
+                const AccountMenuCard(
+                  children: [
+                    AccountThemeTile(),
+                    Divider(height: 1),
+                    AccountSoundTile(),
+                  ],
+                ),
+                const SizedBox(height: 16),
+                const AccountSectionLabel('الخصوصية'),
+                AccountMenuCard(
+                  children: [
                     AccountTile(
                       icon: Icons.description_outlined,
                       title: 'شروط الاستخدام',
@@ -258,7 +274,12 @@ class _ProviderAccountViewState extends State<ProviderAccountView> {
                       title: 'سياسة الخصوصية',
                       onTap: () => PrivacyViewScreen.open(context),
                     ),
-                    const Divider(height: 1),
+                  ],
+                ),
+                const SizedBox(height: 16),
+                const AccountSectionLabel('المساعدة'),
+                AccountMenuCard(
+                  children: [
                     Builder(
                       builder: (tileContext) => AccountTile(
                         icon: Icons.share_outlined,
@@ -295,6 +316,14 @@ class _ProviderAccountViewState extends State<ProviderAccountView> {
                         borderRadius: BorderRadius.circular(12),
                       ),
                     ),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                TextButton(
+                  onPressed: () => AccountActions.deleteAccount(context),
+                  child: const Text(
+                    'حذف الحساب',
+                    style: TextStyle(color: AppColors.inkSoft, fontSize: 13),
                   ),
                 ),
               ],

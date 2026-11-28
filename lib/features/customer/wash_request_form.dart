@@ -402,35 +402,7 @@ class _WashRequestFormState extends State<WashRequestForm> {
                           ),
                         ),
                         const SizedBox(height: 18),
-                        RequestFormCard(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              requestStepHeader(4, 'الهاتف'),
-                              const SizedBox(height: 10),
-                              TextField(
-                                controller: _phone,
-                                keyboardType: TextInputType.phone,
-                                textDirection: TextDirection.ltr,
-                                textAlign: TextAlign.left,
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.w600,
-                                  letterSpacing: 0.6,
-                                ),
-                                decoration: InputDecoration(
-                                  filled: true,
-                                  fillColor: AppColors.recessed,
-                                  prefixIcon: const Icon(Icons.call,
-                                      color: AppColors.amberDeep),
-                                  border: OutlineInputBorder(
-                                    borderRadius: BorderRadius.circular(12),
-                                    borderSide: BorderSide.none,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
+                        RequestPhoneCard(controller: _phone, step: 4),
                         const SizedBox(height: 18),
                         RequestSubmitButton(
                           submitting: _submitting,

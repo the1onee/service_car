@@ -74,3 +74,25 @@ String phoneFromIdentifier(String raw) {
   final e164 = normalizeIraqiPhone(v);
   return looksLikeIraqiMobile(e164) ? e164 : '';
 }
+
+/// هل النص يبدو رقم هاتف (وليس اسماً حقيقياً)؟
+bool nameLooksLikePhoneNumber(String raw, {String phone = ''}) {
+  final n = raw.trim();
+  if (n.isEmpty) return false;
+  if (isPhoneBackedIdentifier(n)) return true;
+  final nameDigits = n.replaceAll(RegExp(r'\D'), '');
+  if (RegExp(r'^07\d{9}$').hasMatch(nameDigits) ||
+      RegExp(r'^9647\d{9}$').hasMatch(nameDigits)) {
+    return true;
+  }
+  final e164FromName = normalizeIraqiPhone(n);
+  if (looksLikeIraqiMobile(e164FromName)) return true;
+
+  final p = phone.trim();
+  if (p.isEmpty || nameDigits.isEmpty) return false;
+  final phoneDigits = p.replaceAll(RegExp(r'\D'), '');
+  if (nameDigits == phoneDigits) return true;
+  final e164 = normalizeIraqiPhone(p);
+  if (looksLikeIraqiMobile(e164) && n == prettyIraqiPhone(e164)) return true;
+  return false;
+}

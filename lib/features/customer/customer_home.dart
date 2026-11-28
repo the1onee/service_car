@@ -551,7 +551,6 @@ class _CustomerHomeState extends State<CustomerHome> {
             zone: _zone,
             initialPin: _pin,
             addressLabel: _addressLabel,
-            inZone: _pinInZone(),
             services: catalog,
             vehicleTypes: vehicles,
             onBack: clearCompose,

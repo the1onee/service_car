@@ -26,6 +26,7 @@ String requestAddressLabel(LatLng p, CityZone? zone) {
       '${p.latitude.toStringAsFixed(5)}, ${p.longitude.toStringAsFixed(5)}';
   final zoneName = zone?.nameAr ?? '';
   if (zoneName.isEmpty) return coords;
+  if (!requestPointInZone(p, zone)) return coords;
   return '$zoneName ($coords)';
 }
 
@@ -164,6 +165,87 @@ class RequestIconField extends StatelessWidget {
         ),
         contentPadding:
             const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+      ),
+    );
+  }
+}
+
+/// مربع هاتف موحّد لنماذج طلب العميل (فني / ورشة / زيوت / غسيل / سطحة).
+class RequestPhoneCard extends StatelessWidget {
+  const RequestPhoneCard({
+    super.key,
+    required this.controller,
+    this.step,
+    this.validator,
+    this.hint = '0770 123 4567',
+  });
+
+  final TextEditingController controller;
+  final int? step;
+  final FormFieldValidator<String>? validator;
+  final String hint;
+
+  @override
+  Widget build(BuildContext context) {
+    return RequestFormCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (step != null)
+            requestStepHeader(step!, 'الهاتف')
+          else
+            const Row(
+              children: [
+                Icon(Icons.phone_in_talk, size: 20, color: AppColors.amberDeep),
+                SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    'الهاتف',
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                  ),
+                ),
+              ],
+            ),
+          const SizedBox(height: 10),
+          TextFormField(
+            controller: controller,
+            keyboardType: TextInputType.phone,
+            textDirection: TextDirection.ltr,
+            textAlign: TextAlign.left,
+            style: const TextStyle(
+              fontWeight: FontWeight.w700,
+              fontSize: 16,
+              letterSpacing: 0.6,
+            ),
+            validator: validator,
+            decoration: InputDecoration(
+              hintText: hint,
+              hintStyle: const TextStyle(
+                color: AppColors.inkSoft,
+                fontSize: 14,
+                fontWeight: FontWeight.w500,
+                letterSpacing: 0.4,
+              ),
+              filled: true,
+              fillColor: AppColors.recessed,
+              prefixIcon: const Icon(Icons.call, color: AppColors.amberDeep),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+                borderSide: BorderSide.none,
+              ),
+              enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+                borderSide: BorderSide.none,
+              ),
+              focusedBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+                borderSide: BorderSide.none,
+              ),
+              contentPadding:
+                  const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
+            ),
+          ),
+        ],
       ),
     );
   }

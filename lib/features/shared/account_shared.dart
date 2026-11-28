@@ -69,6 +69,32 @@ class AccountStatCard extends StatelessWidget {
   }
 }
 
+/// عنوان قسم في صفحات الحساب.
+class AccountSectionLabel extends StatelessWidget {
+  const AccountSectionLabel(this.text, {super.key});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return Semantics(
+      header: true,
+      child: Padding(
+        padding: const EdgeInsetsDirectional.only(start: 4, bottom: 8),
+        child: Text(
+          text,
+          style: TextStyle(
+            fontSize: 13,
+            fontWeight: FontWeight.w700,
+            color: isDark ? const Color(0xFF94A3B8) : AppColors.inkSoft,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// بطاقة حاوية للقوائم والإعدادات في صفحات الحساب.
 class AccountMenuCard extends StatelessWidget {
   const AccountMenuCard({super.key, required this.children});

@@ -158,7 +158,7 @@ class _CustomerAccountPageState extends State<CustomerAccountPage> {
                   },
                 ),
                 const SizedBox(height: 20),
-                const _SectionLabel('بياناتي'),
+                const AccountSectionLabel('بياناتي'),
                 _MenuCard(
                   children: [
                     _MenuTile(
@@ -188,7 +188,7 @@ class _CustomerAccountPageState extends State<CustomerAccountPage> {
                   ],
                 ),
                 const SizedBox(height: 16),
-                const _SectionLabel('خدماتي'),
+                const AccountSectionLabel('خدماتي'),
                 _MenuCard(
                   children: [
                     _MenuTile(
@@ -208,7 +208,7 @@ class _CustomerAccountPageState extends State<CustomerAccountPage> {
                   ],
                 ),
                 const SizedBox(height: 16),
-                const _SectionLabel('إعدادات التطبيق'),
+                const AccountSectionLabel('إعدادات التطبيق'),
                 const _MenuCard(
                   children: [
                     AccountThemeTile(),
@@ -217,7 +217,7 @@ class _CustomerAccountPageState extends State<CustomerAccountPage> {
                   ],
                 ),
                 const SizedBox(height: 16),
-                const _SectionLabel('الخصوصية'),
+                const AccountSectionLabel('الخصوصية'),
                 _MenuCard(
                   children: [
                     _MenuTile(
@@ -237,7 +237,7 @@ class _CustomerAccountPageState extends State<CustomerAccountPage> {
                   ],
                 ),
                 const SizedBox(height: 16),
-                const _SectionLabel('المساعدة'),
+                const AccountSectionLabel('المساعدة'),
                 _MenuCard(
                   children: [
                     Builder(
@@ -483,28 +483,3 @@ class _ProfileHero extends StatelessWidget {
 typedef _StatCard = AccountStatCard;
 typedef _MenuCard = AccountMenuCard;
 typedef _MenuTile = AccountTile;
-
-class _SectionLabel extends StatelessWidget {
-  const _SectionLabel(this.text);
-
-  final String text;
-
-  @override
-  Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    return Semantics(
-      header: true,
-      child: Padding(
-        padding: const EdgeInsetsDirectional.only(start: 4, bottom: 8),
-        child: Text(
-          text,
-          style: TextStyle(
-            fontSize: 13,
-            fontWeight: FontWeight.w700,
-            color: isDark ? const Color(0xFF94A3B8) : AppColors.inkSoft,
-          ),
-        ),
-      ),
-    );
-  }
-}

@@ -454,54 +454,7 @@ class _TechnicianRequestFormState extends State<TechnicianRequestForm> {
                           ),
                         ),
                         const SizedBox(height: 22),
-                        requestStepHeader(5, 'الهاتف'),
-                        const SizedBox(height: 10),
-                        RequestFormCard(
-                          child: Row(
-                            children: [
-                              Container(
-                                width: 40,
-                                height: 40,
-                                decoration: const BoxDecoration(
-                                  color: AppColors.recessed,
-                                  shape: BoxShape.circle,
-                                ),
-                                child: const Icon(Icons.phone_in_talk_outlined,
-                                    size: 20),
-                              ),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    TextField(
-                                      controller: _phone,
-                                      keyboardType: TextInputType.phone,
-                                      style: const TextStyle(
-                                        fontWeight: FontWeight.w700,
-                                        fontSize: 15,
-                                        letterSpacing: 0.3,
-                                      ),
-                                      decoration: const InputDecoration(
-                                        isDense: true,
-                                        border: InputBorder.none,
-                                        contentPadding: EdgeInsets.zero,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              const Text(
-                                'تعديل',
-                                style: TextStyle(
-                                  color: AppColors.amberDeep,
-                                  fontWeight: FontWeight.w600,
-                                  fontSize: 12,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
+                        RequestPhoneCard(controller: _phone, step: 5),
                         const SizedBox(height: 22),
                         RequestSubmitButton(
                           submitting: _submitting,

@@ -656,24 +656,8 @@ class _PartsOrderScreenState extends State<PartsOrderScreen> {
                               ),
                             ),
                           const SizedBox(height: 12),
-                          const RequestFormLabel('الهاتف'),
-                          TextFormField(
+                          RequestPhoneCard(
                             controller: _phone,
-                            keyboardType: TextInputType.phone,
-                            textDirection: TextDirection.ltr,
-                            decoration: _fieldDeco(
-                              hint: '0770 123 4567',
-                              prefix: const Icon(
-                                Icons.phone_iphone,
-                                color: Color(0xFF009668),
-                                size: 20,
-                              ),
-                            ),
-                            style: const TextStyle(
-                              fontWeight: FontWeight.w700,
-                              fontSize: 16,
-                              letterSpacing: 1.2,
-                            ),
                             validator: (v) => (v ?? '').trim().length < 8
                                 ? 'أدخل رقم هاتف صالح.'
                                 : null,

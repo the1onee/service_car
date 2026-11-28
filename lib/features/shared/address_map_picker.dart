@@ -27,20 +27,30 @@ Future<AddressPickResult?> pickAddressOnMap(
   BuildContext context, {
   LatLng? initial,
   String title = AppStrings.pickLocation,
+  bool requireInZone = true,
 }) {
   return Navigator.of(context).push<AddressPickResult>(
     MaterialPageRoute(
       fullscreenDialog: true,
-      builder: (_) => _AddressMapPage(initial: initial, title: title),
+      builder: (_) => _AddressMapPage(
+        initial: initial,
+        title: title,
+        requireInZone: requireInZone,
+      ),
     ),
   );
 }
 
 class _AddressMapPage extends StatefulWidget {
-  const _AddressMapPage({this.initial, required this.title});
+  const _AddressMapPage({
+    this.initial,
+    required this.title,
+    this.requireInZone = true,
+  });
 
   final LatLng? initial;
   final String title;
+  final bool requireInZone;
 
   @override
   State<_AddressMapPage> createState() => _AddressMapPageState();
@@ -104,16 +114,18 @@ class _AddressMapPageState extends State<_AddressMapPage> {
     try {
       _pin = _map.camera.center;
     } catch (_) {}
-    if (!_inZone()) {
+    final inZone = _inZone();
+    if (widget.requireInZone && !inZone) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text(AppStrings.outsideCoverage)),
       );
       return;
     }
     final z = _zone;
-    final label = z != null
-        ? '${z.nameAr} (${_pin.latitude.toStringAsFixed(5)}, ${_pin.longitude.toStringAsFixed(5)})'
-        : '${_pin.latitude.toStringAsFixed(5)}, ${_pin.longitude.toStringAsFixed(5)}';
+    final coords =
+        '${_pin.latitude.toStringAsFixed(5)}, ${_pin.longitude.toStringAsFixed(5)}';
+    final label =
+        (z != null && inZone) ? '${z.nameAr} ($coords)' : coords;
     Navigator.pop(
       context,
       AddressPickResult(latLng: _pin, label: label, zone: z),

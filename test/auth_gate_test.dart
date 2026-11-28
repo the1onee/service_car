@@ -1,9 +1,11 @@
 import 'dart:async';
 
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:barrr/features/auth/auth_screen.dart';
+import 'package:barrr/features/auth/complete_profile_screen.dart';
 import 'package:barrr/features/auth/onboarding_screen.dart';
 import 'package:barrr/features/shell/auth_gate.dart';
 import 'package:barrr/legal/terms_of_use.dart';
@@ -23,12 +25,17 @@ void main() {
     required String id,
     UserRole role = UserRole.customer,
     String phone = '7701234567',
+    String name = 'اختبار',
+    String address = 'عنوان اختبار',
+    GeoPoint? geo,
   }) {
     return AppUser(
       id: id,
       role: role,
-      name: 'اختبار',
+      name: name,
       phone: phone,
+      address: address,
+      geo: geo ?? const GeoPoint(30.5085, 47.7830),
       termsAcceptedVersion: AppTerms.version,
     );
   }
@@ -268,5 +275,49 @@ void main() {
 
     expect(find.byType(BrandSplash), findsOneWidget);
     expect(find.byType(AuthScreen), findsNothing);
+  });
+
+  testWidgets('shows CompleteProfileScreen when name looks like phone',
+      (tester) async {
+    final session = TestSession(
+      initialUid: 'u12',
+      profile: user(
+        id: 'u12',
+        name: '0770 123 4567',
+        phone: '+9647701234567',
+      ),
+    );
+    addTearDown(session.dispose);
+
+    await tester.pumpWidget(
+      session.wrap(AuthGate(roleHomeBuilder: stubRoleHome)),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byType(CompleteProfileScreen), findsOneWidget);
+    expect(find.byKey(const ValueKey('home-customer')), findsNothing);
+  });
+
+  testWidgets('shows CompleteProfileScreen when address missing',
+      (tester) async {
+    final session = TestSession(
+      initialUid: 'u13',
+      profile: AppUser(
+        id: 'u13',
+        role: UserRole.customer,
+        name: 'أحمد',
+        phone: '+9647701234567',
+        address: '',
+        termsAcceptedVersion: AppTerms.version,
+      ),
+    );
+    addTearDown(session.dispose);
+
+    await tester.pumpWidget(
+      session.wrap(AuthGate(roleHomeBuilder: stubRoleHome)),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byType(CompleteProfileScreen), findsOneWidget);
   });
 }

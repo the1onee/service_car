@@ -7,6 +7,7 @@ import 'package:barrr/core/service_unavailable_screen.dart';
 import 'package:barrr/core/strings.dart';
 import 'package:barrr/core/theme.dart';
 import 'package:barrr/features/auth/auth_screen.dart';
+import 'package:barrr/features/auth/complete_profile_screen.dart';
 import 'package:barrr/features/auth/onboarding_screen.dart';
 import 'package:barrr/features/legal/terms_accept_screen.dart';
 import 'package:barrr/features/shared/field_ui.dart';
@@ -178,6 +179,9 @@ class _HomeFromProfileState extends State<_HomeFromProfile> {
         }
         if (!appUser.hasAcceptedCurrentTerms) {
           return TermsAcceptScreen(profile: appUser);
+        }
+        if (appUser.needsProfileSetup) {
+          return CompleteProfileScreen(profile: appUser);
         }
         return RoleHome(
           profile: appUser,

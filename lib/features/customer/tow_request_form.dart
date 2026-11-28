@@ -24,7 +24,6 @@ class TowRequestForm extends StatefulWidget {
     required this.zone,
     required this.initialPin,
     required this.addressLabel,
-    required this.inZone,
     required this.services,
     required this.vehicleTypes,
     required this.onBack,
@@ -35,7 +34,6 @@ class TowRequestForm extends StatefulWidget {
   final CityZone? zone;
   final LatLng initialPin;
   final String addressLabel;
-  final bool inZone;
   final Stream<List<ServiceItem>> services;
   final Stream<List<VehicleType>> vehicleTypes;
   final VoidCallback onBack;
@@ -52,14 +50,12 @@ class _TowRequestFormState extends State<TowRequestForm> {
 
   late LatLng _pickup;
   late String _pickupLabel;
-  var _pickupInZone = true;
 
   LatLng? _dropoff;
   String _dropoffLabel = '';
 
   VehicleType? _vehicleType;
   var _seededVehicle = false;
-  var _phoneEditing = false;
   var _submitting = false;
 
   @override
@@ -67,7 +63,6 @@ class _TowRequestFormState extends State<TowRequestForm> {
     super.initState();
     _pickup = widget.initialPin;
     _pickupLabel = widget.addressLabel;
-    _pickupInZone = widget.inZone;
     _phone.text = widget.profile.phone;
   }
 
@@ -90,8 +85,6 @@ class _TowRequestFormState extends State<TowRequestForm> {
     });
   }
 
-  bool _pointInZone(LatLng p) => requestPointInZone(p, widget.zone);
-
   String _labelFor(LatLng p) => requestAddressLabel(p, widget.zone);
 
   Future<void> _pickPickup() async {
@@ -99,13 +92,13 @@ class _TowRequestFormState extends State<TowRequestForm> {
       context,
       initial: _pickup,
       title: 'مكان التحميل',
+      requireInZone: false,
     );
     if (picked == null || !mounted) return;
     setState(() {
       _pickup = picked.latLng;
       _pickupLabel =
           picked.label.isNotEmpty ? picked.label : _labelFor(picked.latLng);
-      _pickupInZone = _pointInZone(picked.latLng);
     });
   }
 
@@ -114,6 +107,7 @@ class _TowRequestFormState extends State<TowRequestForm> {
       context,
       initial: _dropoff ?? _pickup,
       title: 'مكان التنزيل (الوجهة)',
+      requireInZone: false,
     );
     if (picked == null || !mounted) return;
     setState(() {
@@ -141,10 +135,6 @@ class _TowRequestFormState extends State<TowRequestForm> {
 
   Future<void> _submit(ServiceItem towService) async {
     if (_submitting) return;
-    if (!_pickupInZone) {
-      AppSnackBar.showError(context, 'مكان التحميل خارج نطاق التغطية');
-      return;
-    }
     final vehicleType = _vehicleType;
     if (vehicleType == null) {
       AppSnackBar.showError(context, 'اختر نوع المركبة');
@@ -249,8 +239,7 @@ class _TowRequestFormState extends State<TowRequestForm> {
                       children: [
                         _RouteCard(
                           pickup: _pickup,
-                          pickupLabel:
-                              _pickupInZone ? _pickupLabel : 'خارج التغطية',
+                          pickupLabel: _pickupLabel,
                           landmark: _landmark,
                           dropoff: _dropoff,
                           dropoffLabel: _dropoffLabel,
@@ -266,12 +255,7 @@ class _TowRequestFormState extends State<TowRequestForm> {
                           onSelect: (t) => setState(() => _vehicleType = t),
                         ),
                         const SizedBox(height: 18),
-                        _PhoneCard(
-                          controller: _phone,
-                          editing: _phoneEditing,
-                          onToggleEdit: () =>
-                              setState(() => _phoneEditing = !_phoneEditing),
-                        ),
+                        RequestPhoneCard(controller: _phone),
                         const SizedBox(height: 14),
                         RequestSubmitButton(
                           submitting: _submitting,
@@ -773,107 +757,3 @@ class _VehicleCard extends StatelessWidget {
   }
 }
 
-class _PhoneCard extends StatelessWidget {
-  const _PhoneCard({
-    required this.controller,
-    required this.editing,
-    required this.onToggleEdit,
-  });
-
-  final TextEditingController controller;
-  final bool editing;
-  final VoidCallback onToggleEdit;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(14),
-        boxShadow: AppTheme.cardShadow(),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              const Icon(Icons.phone_in_talk,
-                  size: 20, color: AppColors.amberDeep),
-              const SizedBox(width: 6),
-              const Expanded(
-                child: Text(
-                  'الهاتف',
-                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
-                ),
-              ),
-              TextButton(
-                onPressed: onToggleEdit,
-                style: TextButton.styleFrom(
-                  foregroundColor: AppColors.amberDeep,
-                  visualDensity: VisualDensity.compact,
-                ),
-                child: Text(editing ? 'تم' : 'تعديل'),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: AppColors.recessed,
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Row(
-              children: [
-                Container(
-                  width: 32,
-                  height: 32,
-                  decoration: BoxDecoration(
-                    color: AppColors.amber.withValues(alpha: 0.2),
-                    shape: BoxShape.circle,
-                  ),
-                  child: const Icon(Icons.call,
-                      size: 18, color: AppColors.amberDeep),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: editing
-                      ? TextField(
-                          controller: controller,
-                          autofocus: true,
-                          keyboardType: TextInputType.phone,
-                          textDirection: TextDirection.ltr,
-                          textAlign: TextAlign.left,
-                          style: const TextStyle(
-                            fontWeight: FontWeight.w700,
-                            fontSize: 16,
-                            letterSpacing: 0.4,
-                          ),
-                          decoration: const InputDecoration(
-                            isDense: true,
-                            border: InputBorder.none,
-                          ),
-                        )
-                      : Text(
-                          controller.text.isEmpty
-                              ? 'أدخل رقم الاتصال'
-                              : controller.text,
-                          textDirection: TextDirection.ltr,
-                          textAlign: TextAlign.left,
-                          style: const TextStyle(
-                            fontWeight: FontWeight.w700,
-                            fontSize: 16,
-                            letterSpacing: 0.4,
-                          ),
-                        ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}

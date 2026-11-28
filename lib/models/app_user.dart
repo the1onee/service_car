@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:barrr/core/constants.dart';
+import 'package:barrr/core/phone.dart';
 import 'package:barrr/legal/role_terms.dart';
 
 enum UserRole { customer, technician, workshop, oilWorkshop, paintShop, admin }
@@ -81,6 +82,18 @@ class AppUser {
 
   bool get hasAcceptedCurrentTerms =>
       termsAcceptedVersion.trim() == RoleTerms.versionFor(role);
+
+  /// اسم حقيقي وليس فارغاً ولا رقم هاتف.
+  bool get hasRealName {
+    final n = name.trim();
+    if (n.isEmpty || n == 'مستخدم') return false;
+    return !nameLooksLikePhoneNumber(n, phone: phone);
+  }
+
+  bool get hasSavedAddress => address.trim().isNotEmpty && geo != null;
+
+  /// يظهر بعد الدخول مرة واحدة حتى يُكمل الاسم والعنوان.
+  bool get needsProfileSetup => !hasRealName || !hasSavedAddress;
 
   bool get isTechnician => role == UserRole.technician;
   bool get isWorkshop => role == UserRole.workshop;
