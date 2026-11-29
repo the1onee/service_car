@@ -107,7 +107,10 @@ class AppUser {
   bool get canReceiveJobs =>
       (isTechnician || isWorkshop || isOilWorkshop || isPaintShop) &&
       isApproved &&
-      (isPaintShop || walletBalance >= AppConstants.minWalletBalance);
+      // ورش القطع والدهان لا تحتاج رصيداً لاستقبال العروض (مثل فلتر التوزيع).
+      (isPaintShop ||
+          isWorkshop ||
+          walletBalance >= AppConstants.minWalletBalance);
 
   /// الورشة/الفني مقفل عند نقص الرصيد عن الحد الأدنى (ورش الدهان مستثناة).
   bool isWalletLocked([double? minBalance]) {

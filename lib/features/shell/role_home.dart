@@ -44,10 +44,15 @@ class _RoleHomeState extends State<RoleHome> {
     _booted = true;
     final scope = AppScope.of(context);
     final profile = widget.profile;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted) return;
       scope.fcm.init(profile.id);
-      // بذر الكتالوج (خدمات / أنواع مركبات) من لوحة التحكم فقط — لا من تطبيق الموبايل.
+      // الورش تُفعَّل أونلاين فور الدخول (عكس الفنيين).
+      if (profile.isWorkshop ||
+          profile.isOilWorkshop ||
+          profile.isPaintShop) {
+        await scope.users.ensureProviderReady(profile.id);
+      }
     });
   }
 

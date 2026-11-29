@@ -94,18 +94,24 @@ class UserRepository {
     });
   }
 
-  /// عند تسجيل الخروج: إيقاف الاستقبال ومسح توكن الدفع حتى لا تصل طلبات/إشعارات.
+  /// عند تسجيل الخروج: إيقاف الاستقبال ومسح توكن الدفع.
+  /// الورشة تُطفأ عند الخروج وتُفعَّل تلقائياً عند الدخول التالي.
   Future<void> clearPushSession(String uid) async {
     await _userRef(uid).set({'isOnline': false}, SetOptions(merge: true));
     await _db.collection(Cols.userTokens).doc(uid).delete();
   }
 
   Future<OnlineResult> setOnline(String uid, bool online) async {
+    final user = await get(uid);
+    // الورش لا تُطفأ يدوياً — تبقى نشطة بعد التسجيل/الموافقة.
+    if (user != null &&
+        (user.isWorkshop || user.isOilWorkshop || user.isPaintShop)) {
+      if (!online) return const OnlineResult.ok();
+    }
     if (!online) {
       await _userRef(uid).set({'isOnline': false}, SetOptions(merge: true));
       return const OnlineResult.ok();
     }
-    final user = await get(uid);
     if (user == null ||
         (!user.isTechnician &&
             !user.isWorkshop &&
@@ -349,7 +355,8 @@ class UserRepository {
     }, SetOptions(merge: true));
   }
 
-  /// يجهّز serviceIds/vehicleTypes للمزوّد المعتمد دون فرض isOnline (يُدار بزر نشط).
+  /// يجهّز serviceIds/vehicleTypes للمزوّد المعتمد.
+  /// الورش تُفعَّل أونلاين تلقائياً؛ الفني يُدار بزر نشط.
   Future<void> ensureProviderReady(String uid) async {
     final user = await get(uid);
     if (user == null) return;
@@ -361,6 +368,9 @@ class UserRepository {
     }
     if (!user.isApproved) return;
     final patch = <String, dynamic>{};
+    if (user.isWorkshop || user.isOilWorkshop || user.isPaintShop) {
+      if (!user.isOnline) patch['isOnline'] = true;
+    }
     if (user.isWorkshop) {
       if (user.serviceIds.isEmpty) patch['serviceIds'] = const ['parts'];
     } else if (user.isOilWorkshop) {

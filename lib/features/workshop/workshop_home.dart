@@ -428,6 +428,15 @@ class _WorkshopHomeState extends State<WorkshopHome> {
                           ],
                         ),
                       ),
+                      StatusPill(
+                        label: profile.isOnline ? 'نشطة' : 'غير نشطة',
+                        color: profile.isOnline
+                            ? AppColors.emeraldDeep
+                            : AppColors.inkSoft,
+                        background: profile.isOnline
+                            ? AppColors.emeraldTint
+                            : AppColors.recessed,
+                      ),
                       NotificationsBellButton(uid: profile.id),
                       const SizedBox(width: 4),
                       InkWell(

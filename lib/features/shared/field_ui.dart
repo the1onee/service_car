@@ -341,16 +341,21 @@ class _ProviderActiveSwitchState extends State<ProviderActiveSwitch> {
 
   @override
   Widget build(BuildContext context) {
-    final online = widget.user.isOnline;
-    final ready = online && widget.user.canReceiveJobs;
+    final me = widget.user;
+    // الورش دائماً نشطة بعد التسجيل — الزر للفنيين فقط.
+    if (me.isWorkshop || me.isOilWorkshop || me.isPaintShop) {
+      return const SizedBox.shrink();
+    }
+    final online = me.isOnline;
+    final ready = online && me.canReceiveJobs;
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
         StatusPill(
           label: online
-              ? (ready ? AppStrings.online : (widget.user.isApproved
-                  ? 'رصيد غير كافٍ'
-                  : 'بانتظار التوثيق'))
+              ? (ready
+                  ? AppStrings.online
+                  : (me.isApproved ? 'رصيد غير كافٍ' : 'بانتظار التوثيق'))
               : AppStrings.offline,
           color: ready ? AppColors.emeraldDeep : AppColors.inkSoft,
           background: ready ? AppColors.emeraldTint : AppColors.recessed,
