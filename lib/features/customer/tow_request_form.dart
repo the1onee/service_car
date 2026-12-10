@@ -1,14 +1,16 @@
+import 'dart:async';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:barrr/core/app_scope.dart';
 import 'package:barrr/core/app_snackbar.dart';
-import 'package:barrr/core/strings.dart';
 import 'package:barrr/core/theme.dart';
 import 'package:barrr/core/user_error.dart';
 import 'package:barrr/data/service_catalog.dart';
 import 'package:barrr/features/customer/customer_request_shared.dart';
+import 'package:barrr/features/customer/tow_job_details.dart';
 import 'package:barrr/features/shared/address_map_picker.dart';
 import 'package:barrr/features/shared/osm_map.dart';
 import 'package:barrr/models/app_settings.dart';
@@ -184,18 +186,10 @@ class _TowRequestFormState extends State<TowRequestForm> {
         dropoff: dropoffGeo,
         dropoffLabel: _dropoffLabel,
       );
-      var dispatchFailed = false;
-      try {
-        await scope.dispatch
-            .dispatch(jobId)
-            .timeout(const Duration(seconds: 12));
-      } catch (_) {
-        dispatchFailed = true;
-      }
+      unawaited(
+        scope.dispatch.dispatch(jobId).timeout(const Duration(seconds: 12)),
+      );
       if (!mounted) return;
-      if (dispatchFailed) {
-        AppSnackBar.showInfo(context, AppStrings.jobCreatedDispatchFailed);
-      }
       widget.onSubmitted();
     } catch (e) {
       if (!mounted) return;
@@ -324,8 +318,6 @@ class _RouteCard extends StatelessWidget {
               ),
             ],
           ),
-          const SizedBox(height: 12),
-          _RoutePreviewMap(pickup: pickup, dropoff: dropoff),
           const SizedBox(height: 14),
           Stack(
             children: [
@@ -362,24 +354,8 @@ class _RouteCard extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        Row(
-                          children: [
-                            const Icon(Icons.my_location,
-                                size: 16, color: AppColors.amberDeep),
-                            const SizedBox(width: 6),
-                            Expanded(
-                              child: Text(
-                                pickupLabel,
-                                style: const TextStyle(
-                                  fontSize: 12,
-                                  color: AppColors.inkSoft,
-                                  height: 1.35,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 8),
+                        _RoutePreviewMap(pickup: pickup, dropoff: null),
+                        const SizedBox(height: 10),
                         TextField(
                           controller: landmark,
                           style: const TextStyle(fontSize: 13),
@@ -401,6 +377,26 @@ class _RouteCard extends StatelessWidget {
                             ),
                           ),
                         ),
+                        if (pickupLabel.trim().isNotEmpty) ...[
+                          const SizedBox(height: 8),
+                          Row(
+                            children: [
+                              const Icon(Icons.my_location,
+                                  size: 16, color: AppColors.amberDeep),
+                              const SizedBox(width: 6),
+                              Expanded(
+                                child: Text(
+                                  pickupLabel,
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    color: AppColors.inkSoft,
+                                    height: 1.35,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
                       ],
                     ),
                   ),
@@ -414,6 +410,12 @@ class _RouteCard extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         if (hasDropoff) ...[
+                          _RoutePreviewMap(
+                            pickup: pickup,
+                            dropoff: dropoff,
+                            focusDropoff: true,
+                          ),
+                          const SizedBox(height: 10),
                           Row(
                             children: [
                               const Icon(Icons.place_outlined,
@@ -485,22 +487,28 @@ class _RouteCard extends StatelessWidget {
 }
 
 class _RoutePreviewMap extends StatelessWidget {
-  const _RoutePreviewMap({required this.pickup, required this.dropoff});
+  const _RoutePreviewMap({
+    required this.pickup,
+    required this.dropoff,
+    this.focusDropoff = false,
+  });
 
   final LatLng pickup;
   final LatLng? dropoff;
+  final bool focusDropoff;
 
   @override
   Widget build(BuildContext context) {
     final to = dropoff;
-    final center = to == null
-        ? pickup
-        : LatLng(
+    final showBoth = to != null && focusDropoff;
+    final center = showBoth
+        ? LatLng(
             (pickup.latitude + to.latitude) / 2,
             (pickup.longitude + to.longitude) / 2,
-          );
+          )
+        : (focusDropoff && to != null ? to : pickup);
     double zoom = 14;
-    if (to != null) {
+    if (showBoth) {
       final dLat = (pickup.latitude - to.latitude).abs();
       final dLng = (pickup.longitude - to.longitude).abs();
       final span = dLat > dLng ? dLat : dLng;
@@ -526,24 +534,26 @@ class _RoutePreviewMap extends StatelessWidget {
             OsmMap(
               key: ValueKey(
                 '${pickup.latitude},${pickup.longitude},'
-                '${to?.latitude},${to?.longitude}',
+                '${to?.latitude},${to?.longitude},$focusDropoff',
               ),
               center: center,
               zoom: zoom,
               showMyLocation: false,
               interactive: true,
+              polylines: showBoth ? towRoutePolylines(pickup, to) : const [],
               markers: [
-                Marker(
-                  point: pickup,
-                  width: 40,
-                  height: 40,
-                  child: const Icon(
-                    Icons.trip_origin,
-                    color: AppColors.amberDeep,
-                    size: 32,
+                if (!focusDropoff || showBoth)
+                  Marker(
+                    point: pickup,
+                    width: 40,
+                    height: 40,
+                    child: const Icon(
+                      Icons.trip_origin,
+                      color: AppColors.amberDeep,
+                      size: 32,
+                    ),
                   ),
-                ),
-                if (to != null)
+                if (to != null && (focusDropoff || showBoth))
                   Marker(
                     point: to,
                     width: 40,
@@ -561,9 +571,13 @@ class _RoutePreviewMap extends StatelessWidget {
               bottom: 8,
               child: Row(
                 children: [
-                  _LegendChip(color: AppColors.amberDeep, label: 'تحميل'),
-                  const SizedBox(width: 6),
-                  _LegendChip(color: AppColors.slate, label: 'تنزيل'),
+                  if (!focusDropoff || showBoth)
+                    _LegendChip(color: AppColors.amberDeep, label: 'تحميل'),
+                  if (showBoth) ...[
+                    const SizedBox(width: 6),
+                    _LegendChip(color: AppColors.slate, label: 'تنزيل'),
+                  ] else if (focusDropoff)
+                    _LegendChip(color: AppColors.slate, label: 'تنزيل'),
                 ],
               ),
             ),

@@ -158,102 +158,154 @@ class _CustomerAccountPageState extends State<CustomerAccountPage> {
                   },
                 ),
                 const SizedBox(height: 20),
-                const AccountSectionLabel('بياناتي'),
-                _MenuCard(
-                  children: [
-                    _MenuTile(
-                      icon: Icons.phone_outlined,
-                      title: AppStrings.phone,
-                      subtitle: profilePhoneLabel(me.phone),
-                      onTap: _editPhone,
-                    ),
-                    const Divider(height: 1),
-                    _MenuTile(
-                      icon: Icons.lock_outline_rounded,
-                      title: AppStrings.password,
-                      subtitle: 'تغيير كلمة المرور',
-                      onTap: () => AccountActions.changePassword(context),
-                    ),
-                    const Divider(height: 1),
-                    _MenuTile(
-                      icon: Icons.location_on_outlined,
-                      title: 'العنوان',
-                      subtitle: _savingAddress
-                          ? 'جاري الحفظ…'
-                          : (me.address.trim().isEmpty
-                              ? 'لا يوجد عنوان'
-                              : me.address),
-                      onTap: _savingAddress ? () {} : _editAddress,
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 16),
-                const AccountSectionLabel('خدماتي'),
-                _MenuCard(
-                  children: [
-                    _MenuTile(
-                      icon: Icons.verified_user_outlined,
-                      title: 'الضمان',
-                      onTap: () {
-                        Navigator.of(context).push(
-                          MaterialPageRoute<void>(
-                            builder: (_) => WarrantiesScreen(
-                              stream: widget.jobs,
-                              profile: me,
-                            ),
-                          ),
-                        );
-                      },
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 16),
-                const AccountSectionLabel('إعدادات التطبيق'),
-                const _MenuCard(
-                  children: [
-                    AccountThemeTile(),
-                    Divider(height: 1),
-                    AccountSoundTile(),
-                  ],
-                ),
-                const SizedBox(height: 16),
-                const AccountSectionLabel('الخصوصية'),
-                _MenuCard(
-                  children: [
-                    _MenuTile(
-                      icon: Icons.description_outlined,
-                      title: 'شروط الاستخدام',
-                      onTap: () => TermsViewScreen.open(
+                AccountHubGrid(
+                  items: [
+                    AccountHubItem(
+                      icon: Icons.badge_outlined,
+                      title: 'بياناتي',
+                      subtitle: 'الهاتف والعنوان',
+                      onTap: () => AccountSectionPage.open(
                         context,
-                        role: me.role,
+                        title: 'بياناتي',
+                        children: [
+                          _MenuCard(
+                            children: [
+                              _MenuTile(
+                                icon: Icons.phone_outlined,
+                                title: AppStrings.phone,
+                                subtitle: profilePhoneLabel(me.phone),
+                                onTap: _editPhone,
+                              ),
+                              const Divider(height: 1),
+                              _MenuTile(
+                                icon: Icons.lock_outline_rounded,
+                                title: AppStrings.password,
+                                subtitle: 'تغيير كلمة المرور',
+                                onTap: () =>
+                                    AccountActions.changePassword(context),
+                              ),
+                              const Divider(height: 1),
+                              _MenuTile(
+                                icon: Icons.location_on_outlined,
+                                title: 'العنوان',
+                                subtitle: _savingAddress
+                                    ? 'جاري الحفظ…'
+                                    : (me.address.trim().isEmpty
+                                        ? 'لا يوجد عنوان'
+                                        : me.address),
+                                onTap: _savingAddress ? () {} : _editAddress,
+                              ),
+                            ],
+                          ),
+                        ],
                       ),
                     ),
-                    const Divider(height: 1),
-                    _MenuTile(
+                    AccountHubItem(
+                      icon: Icons.handyman_outlined,
+                      title: 'خدماتي',
+                      subtitle: 'الضمان',
+                      onTap: () => AccountSectionPage.open(
+                        context,
+                        title: 'خدماتي',
+                        children: [
+                          _MenuCard(
+                            children: [
+                              _MenuTile(
+                                icon: Icons.verified_user_outlined,
+                                title: 'الضمان',
+                                onTap: () {
+                                  Navigator.of(context).push(
+                                    MaterialPageRoute<void>(
+                                      builder: (_) => WarrantiesScreen(
+                                        stream: widget.jobs,
+                                        profile: me,
+                                      ),
+                                    ),
+                                  );
+                                },
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                    AccountHubItem(
+                      icon: Icons.tune_rounded,
+                      title: 'الإعدادات',
+                      subtitle: 'المظهر والصوت',
+                      onTap: () => AccountSectionPage.open(
+                        context,
+                        title: 'إعدادات التطبيق',
+                        children: const [
+                          _MenuCard(
+                            children: [
+                              AccountThemeTile(),
+                              Divider(height: 1),
+                              AccountSoundTile(),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                    AccountHubItem(
                       icon: Icons.privacy_tip_outlined,
-                      title: 'سياسة الخصوصية',
-                      onTap: () => PrivacyViewScreen.open(context),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 16),
-                const AccountSectionLabel('المساعدة'),
-                _MenuCard(
-                  children: [
-                    Builder(
-                      builder: (tileContext) => _MenuTile(
-                        icon: Icons.share_outlined,
-                        title: 'مشاركة التطبيق',
-                        subtitle: 'أرسل رابط التطبيق لأصدقائك',
-                        onTap: () => AccountActions.shareApp(tileContext),
+                      title: 'الخصوصية',
+                      subtitle: 'الشروط والسياسة',
+                      onTap: () => AccountSectionPage.open(
+                        context,
+                        title: 'الخصوصية',
+                        children: [
+                          _MenuCard(
+                            children: [
+                              _MenuTile(
+                                icon: Icons.description_outlined,
+                                title: 'شروط الاستخدام',
+                                onTap: () => TermsViewScreen.open(
+                                  context,
+                                  role: me.role,
+                                ),
+                              ),
+                              const Divider(height: 1),
+                              _MenuTile(
+                                icon: Icons.privacy_tip_outlined,
+                                title: 'سياسة الخصوصية',
+                                onTap: () => PrivacyViewScreen.open(context),
+                              ),
+                            ],
+                          ),
+                        ],
                       ),
                     ),
-                    const Divider(height: 1),
-                    _MenuTile(
+                    AccountHubItem(
                       icon: Icons.support_agent_outlined,
-                      title: 'الدعم',
-                      subtitle: 'اتصال أو إرسال تعليق',
-                      onTap: () => SupportScreen.open(context, me),
+                      title: 'المساعدة',
+                      subtitle: 'مشاركة ودعم',
+                      onTap: () => AccountSectionPage.open(
+                        context,
+                        title: 'المساعدة',
+                        children: [
+                          _MenuCard(
+                            children: [
+                              Builder(
+                                builder: (tileContext) => _MenuTile(
+                                  icon: Icons.share_outlined,
+                                  title: 'مشاركة التطبيق',
+                                  subtitle: 'أرسل رابط التطبيق لأصدقائك',
+                                  onTap: () =>
+                                      AccountActions.shareApp(tileContext),
+                                ),
+                              ),
+                              const Divider(height: 1),
+                              _MenuTile(
+                                icon: Icons.support_agent_outlined,
+                                title: 'الدعم',
+                                subtitle: 'اتصال أو إرسال تعليق',
+                                onTap: () => SupportScreen.open(context, me),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
                     ),
                   ],
                 ),

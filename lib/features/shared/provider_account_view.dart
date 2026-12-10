@@ -29,6 +29,7 @@ class ProviderAccountView extends StatefulWidget {
     this.isActive = true,
     this.caption = 'حسابي',
     this.addressPickerTitle = 'تحديد عنوانك',
+    this.allowManualAddress = true,
     this.midMenuTiles = const [],
   });
 
@@ -40,6 +41,9 @@ class ProviderAccountView extends StatefulWidget {
   final bool isActive;
   final String caption;
   final String addressPickerTitle;
+
+  /// false للفنيين الميدانيين — الاعتماد على GPS لا تثبيت عنوان يدوي.
+  final bool allowManualAddress;
 
   /// عناصر قائمة إضافية بين المحفظة والهاتف (مع فواصل Divider بينها إن لزم).
   final List<Widget> midMenuTiles;
@@ -80,6 +84,10 @@ class _ProviderAccountViewState extends State<ProviderAccountView> {
 
   void _maybePromptLocation() {
     if (!mounted || !widget.isActive || _locationPrompted || _savingAddress) {
+      return;
+    }
+    if (!widget.allowManualAddress) {
+      _locationPrompted = true;
       return;
     }
     if (widget.me.geo != null) {
@@ -197,103 +205,175 @@ class _ProviderAccountViewState extends State<ProviderAccountView> {
                   ],
                 ),
                 const SizedBox(height: 20),
-                const AccountSectionLabel('بياناتي'),
-                AccountMenuCard(
-                  children: [
-                    AccountTile(
-                      icon: Icons.phone_outlined,
-                      title: AppStrings.phone,
-                      subtitle: profilePhoneLabel(me.phone),
-                      onTap: _editPhone,
-                    ),
-                    const Divider(height: 1),
-                    AccountTile(
-                      icon: Icons.lock_outline_rounded,
-                      title: AppStrings.password,
-                      subtitle: 'تغيير كلمة المرور',
-                      onTap: () => AccountActions.changePassword(context),
-                    ),
-                    const Divider(height: 1),
-                    AccountTile(
-                      icon: Icons.location_on_outlined,
-                      title: 'العنوان',
-                      subtitle: _savingAddress
-                          ? 'جاري الحفظ…'
-                          : (me.address.trim().isEmpty
-                              ? 'لا يوجد عنوان'
-                              : me.address),
-                      onTap: _savingAddress ? () {} : _editAddress,
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 16),
-                const AccountSectionLabel('عملي'),
-                AccountMenuCard(
-                  children: [
-                    AccountTile(
-                      icon: Icons.assignment_outlined,
-                      title: 'الطلبات',
-                      onTap: widget.onOpenOrders,
-                    ),
-                    const Divider(height: 1),
-                    AccountTile(
-                      icon: Icons.account_balance_wallet_outlined,
-                      title: 'المحفظة',
-                      onTap: widget.onOpenWallet,
-                    ),
-                    if (widget.midMenuTiles.isNotEmpty) ...[
-                      const Divider(height: 1),
-                      ...widget.midMenuTiles,
-                    ],
-                  ],
-                ),
-                const SizedBox(height: 16),
-                const AccountSectionLabel('إعدادات التطبيق'),
-                const AccountMenuCard(
-                  children: [
-                    AccountThemeTile(),
-                    Divider(height: 1),
-                    AccountSoundTile(),
-                  ],
-                ),
-                const SizedBox(height: 16),
-                const AccountSectionLabel('الخصوصية'),
-                AccountMenuCard(
-                  children: [
-                    AccountTile(
-                      icon: Icons.description_outlined,
-                      title: 'شروط الاستخدام',
-                      onTap: () => TermsViewScreen.open(
+                AccountHubGrid(
+                  items: [
+                    AccountHubItem(
+                      icon: Icons.badge_outlined,
+                      title: 'بياناتي',
+                      subtitle: widget.allowManualAddress
+                          ? 'الهاتف والعنوان'
+                          : 'الهاتف والموقع الفعلي',
+                      onTap: () => AccountSectionPage.open(
                         context,
-                        role: me.role,
+                        title: 'بياناتي',
+                        children: [
+                          AccountMenuCard(
+                            children: [
+                              AccountTile(
+                                icon: Icons.phone_outlined,
+                                title: AppStrings.phone,
+                                subtitle: profilePhoneLabel(me.phone),
+                                onTap: _editPhone,
+                              ),
+                              const Divider(height: 1),
+                              AccountTile(
+                                icon: Icons.lock_outline_rounded,
+                                title: AppStrings.password,
+                                subtitle: 'تغيير كلمة المرور',
+                                onTap: () =>
+                                    AccountActions.changePassword(context),
+                              ),
+                              if (widget.allowManualAddress) ...[
+                                const Divider(height: 1),
+                                AccountTile(
+                                  icon: Icons.location_on_outlined,
+                                  title: 'العنوان',
+                                  subtitle: _savingAddress
+                                      ? 'جاري الحفظ…'
+                                      : (me.address.trim().isEmpty
+                                          ? 'لا يوجد عنوان'
+                                          : me.address),
+                                  onTap:
+                                      _savingAddress ? () {} : _editAddress,
+                                ),
+                              ] else ...[
+                                const Divider(height: 1),
+                                AccountTile(
+                                  icon: Icons.my_location_outlined,
+                                  title: 'الموقع',
+                                  subtitle: me.hasFreshLiveGeo
+                                      ? 'يُحدَّث تلقائياً من موقعك الحالي'
+                                      : 'فعّل الاستقبال مع صلاحية الموقع',
+                                ),
+                              ],
+                            ],
+                          ),
+                        ],
                       ),
                     ),
-                    const Divider(height: 1),
-                    AccountTile(
+                    AccountHubItem(
+                      icon: Icons.work_outline_rounded,
+                      title: 'عملي',
+                      subtitle: 'الطلبات والمحفظة',
+                      onTap: () => AccountSectionPage.open(
+                        context,
+                        title: 'عملي',
+                        children: [
+                          AccountMenuCard(
+                            children: [
+                              AccountTile(
+                                icon: Icons.assignment_outlined,
+                                title: 'الطلبات',
+                                onTap: () {
+                                  Navigator.of(context).pop();
+                                  widget.onOpenOrders();
+                                },
+                              ),
+                              const Divider(height: 1),
+                              AccountTile(
+                                icon: Icons.account_balance_wallet_outlined,
+                                title: 'المحفظة',
+                                onTap: () {
+                                  Navigator.of(context).pop();
+                                  widget.onOpenWallet();
+                                },
+                              ),
+                              if (widget.midMenuTiles.isNotEmpty) ...[
+                                const Divider(height: 1),
+                                ...widget.midMenuTiles,
+                              ],
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                    AccountHubItem(
+                      icon: Icons.tune_rounded,
+                      title: 'الإعدادات',
+                      subtitle: 'المظهر والصوت',
+                      onTap: () => AccountSectionPage.open(
+                        context,
+                        title: 'إعدادات التطبيق',
+                        children: const [
+                          AccountMenuCard(
+                            children: [
+                              AccountThemeTile(),
+                              Divider(height: 1),
+                              AccountSoundTile(),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                    AccountHubItem(
                       icon: Icons.privacy_tip_outlined,
-                      title: 'سياسة الخصوصية',
-                      onTap: () => PrivacyViewScreen.open(context),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 16),
-                const AccountSectionLabel('المساعدة'),
-                AccountMenuCard(
-                  children: [
-                    Builder(
-                      builder: (tileContext) => AccountTile(
-                        icon: Icons.share_outlined,
-                        title: 'مشاركة التطبيق',
-                        subtitle: 'أرسل رابط التطبيق لأصدقائك',
-                        onTap: () => AccountActions.shareApp(tileContext),
+                      title: 'الخصوصية',
+                      subtitle: 'الشروط والسياسة',
+                      onTap: () => AccountSectionPage.open(
+                        context,
+                        title: 'الخصوصية',
+                        children: [
+                          AccountMenuCard(
+                            children: [
+                              AccountTile(
+                                icon: Icons.description_outlined,
+                                title: 'شروط الاستخدام',
+                                onTap: () => TermsViewScreen.open(
+                                  context,
+                                  role: me.role,
+                                ),
+                              ),
+                              const Divider(height: 1),
+                              AccountTile(
+                                icon: Icons.privacy_tip_outlined,
+                                title: 'سياسة الخصوصية',
+                                onTap: () => PrivacyViewScreen.open(context),
+                              ),
+                            ],
+                          ),
+                        ],
                       ),
                     ),
-                    const Divider(height: 1),
-                    AccountTile(
+                    AccountHubItem(
                       icon: Icons.support_agent_outlined,
-                      title: 'الدعم',
-                      subtitle: 'اتصال أو إرسال تعليق',
-                      onTap: () => SupportScreen.open(context, me),
+                      title: 'المساعدة',
+                      subtitle: 'مشاركة ودعم',
+                      onTap: () => AccountSectionPage.open(
+                        context,
+                        title: 'المساعدة',
+                        children: [
+                          AccountMenuCard(
+                            children: [
+                              Builder(
+                                builder: (tileContext) => AccountTile(
+                                  icon: Icons.share_outlined,
+                                  title: 'مشاركة التطبيق',
+                                  subtitle: 'أرسل رابط التطبيق لأصدقائك',
+                                  onTap: () =>
+                                      AccountActions.shareApp(tileContext),
+                                ),
+                              ),
+                              const Divider(height: 1),
+                              AccountTile(
+                                icon: Icons.support_agent_outlined,
+                                title: 'الدعم',
+                                subtitle: 'اتصال أو إرسال تعليق',
+                                onTap: () => SupportScreen.open(context, me),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
                     ),
                   ],
                 ),
@@ -316,14 +396,6 @@ class _ProviderAccountViewState extends State<ProviderAccountView> {
                         borderRadius: BorderRadius.circular(12),
                       ),
                     ),
-                  ),
-                ),
-                const SizedBox(height: 8),
-                TextButton(
-                  onPressed: () => AccountActions.deleteAccount(context),
-                  child: const Text(
-                    'حذف الحساب',
-                    style: TextStyle(color: AppColors.inkSoft, fontSize: 13),
                   ),
                 ),
               ],

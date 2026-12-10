@@ -121,11 +121,21 @@ class _HomeFromProfileState extends State<_HomeFromProfile> {
   var _retryDelay = const Duration(seconds: 2);
 
   @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      AppScope.of(context).users.touchLastLogin(widget.uid);
+    });
+  }
+
+  @override
   void didUpdateWidget(_HomeFromProfile oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.uid != widget.uid) {
       _retry?.cancel();
       _profile = null;
+      AppScope.of(context).users.touchLastLogin(widget.uid);
     }
   }
 

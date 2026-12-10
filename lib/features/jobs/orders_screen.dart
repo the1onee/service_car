@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:barrr/core/app_scope.dart';
 import 'package:barrr/core/theme.dart';
+import 'package:barrr/features/customer/job_status_panel.dart';
 import 'package:barrr/features/jobs/job_detail_screen.dart';
 import 'package:barrr/features/jobs/job_present.dart';
 import 'package:barrr/features/notifications/notifications_screen.dart';
@@ -26,6 +28,13 @@ class OrdersScreen extends StatefulWidget {
 class _OrdersScreenState extends State<OrdersScreen> {
   var _filter = OrdersFilter.all;
   late final Stream<List<Job>> _stream;
+
+  bool get _isCustomer =>
+      !widget.profile.isTechnician &&
+      !widget.profile.isWorkshop &&
+      !widget.profile.isOilWorkshop &&
+      !widget.profile.isPaintShop &&
+      !widget.profile.isAdmin;
 
   @override
   void initState() {
@@ -69,6 +78,15 @@ class _OrdersScreenState extends State<OrdersScreen> {
                 final done = rows.where(jobIsDone).length;
                 final closed = rows.where(jobIsClosed).length;
                 final shown = rows.where((j) => _matches(_filter, j)).toList();
+                Job? liveOpen;
+                if (_isCustomer) {
+                  for (final j in shown) {
+                    if (jobIsOpen(j)) {
+                      liveOpen = j;
+                      break;
+                    }
+                  }
+                }
                 return ListView(
                   padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
                   children: [
@@ -95,12 +113,20 @@ class _OrdersScreenState extends State<OrdersScreen> {
                         title: 'لا نتائج',
                       )
                     else ...[
-                      _FeaturedJob(
-                        job: shown.first,
-                        onOpen: () => openJobDetail(
-                            context, shown.first, widget.profile),
-                      ),
-                      if (shown.length > 1) ...[
+                      if (liveOpen != null)
+                        _LiveOpenOrder(
+                          job: liveOpen,
+                          profile: widget.profile,
+                        )
+                      else
+                        _FeaturedJob(
+                          job: shown.first,
+                          onOpen: () => openJobDetail(
+                              context, shown.first, widget.profile),
+                        ),
+                      if (shown
+                          .where((j) => liveOpen == null || j.id != liveOpen.id)
+                          .isNotEmpty) ...[
                         const SizedBox(height: 18),
                         const Text(
                           'الطلبات السابقة',
@@ -110,7 +136,8 @@ class _OrdersScreenState extends State<OrdersScreen> {
                           ),
                         ),
                         const SizedBox(height: 10),
-                        for (final job in shown.skip(1)) ...[
+                        for (final job in shown.where(
+                            (j) => liveOpen == null || j.id != liveOpen.id)) ...[
                           _OrderTile(
                             job: job,
                             onOpen: () =>
@@ -127,6 +154,75 @@ class _OrdersScreenState extends State<OrdersScreen> {
           ),
         ],
       ),
+    );
+  }
+}
+
+class _LiveOpenOrder extends StatelessWidget {
+  const _LiveOpenOrder({required this.job, required this.profile});
+
+  final Job job;
+  final AppUser profile;
+
+  @override
+  Widget build(BuildContext context) {
+    return StreamBuilder<Job?>(
+      stream: AppScope.of(context).jobs.watchJob(job.id),
+      builder: (context, snap) {
+        final live = snap.data ?? job;
+        if (!jobIsOpen(live)) {
+          return _FeaturedJob(
+            job: live,
+            onOpen: () => openJobDetail(context, live, profile),
+          );
+        }
+        return Container(
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(16),
+            boxShadow: AppTheme.cardShadow(),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(14, 12, 14, 0),
+                child: Row(
+                  children: [
+                    const Icon(Icons.play_circle_outline,
+                        color: AppColors.amberDeep),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        live.isPartsOrder
+                            ? 'طلبك الحالي — التفاصيل الكاملة'
+                            : 'طلبك الحالي',
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w800,
+                          fontSize: 14,
+                        ),
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: () => openJobDetail(context, live, profile),
+                      child: const Text('توسيع'),
+                    ),
+                  ],
+                ),
+              ),
+              SizedBox(
+                height: MediaQuery.sizeOf(context).height * 0.58,
+                child: CustomerJobPanel(
+                  job: live,
+                  me: profile,
+                  fullscreen: true,
+                ),
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 }
@@ -386,7 +482,11 @@ class _FeaturedJob extends StatelessWidget {
                           ? job.washDisplayTitle
                           : job.isOilOrder
                               ? job.oilDisplayTitle
-                              : (job.serviceTitle ?? 'طلب خدمة'),
+                              : job.isPartsOrder
+                                  ? (job.partName.isNotEmpty
+                                      ? job.partName
+                                      : (job.serviceTitle ?? 'قطع غيار'))
+                                  : (job.serviceTitle ?? 'طلب خدمة'),
                       style: const TextStyle(
                         fontWeight: FontWeight.w800,
                         fontSize: 16,
@@ -414,6 +514,13 @@ class _FeaturedJob extends StatelessWidget {
               ),
             ],
           ),
+          if (job.isPartsOrder && job.carSummary.trim().isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Text(
+              job.carSummary,
+              style: const TextStyle(fontSize: 13, color: AppColors.inkSoft),
+            ),
+          ],
           if (job.vehicleTypeTitle != null &&
               job.vehicleTypeTitle!.trim().isNotEmpty) ...[
             const SizedBox(height: 12),
@@ -524,7 +631,11 @@ class _OrderTile extends StatelessWidget {
                           ? job.washDisplayTitle
                           : job.isOilOrder
                               ? job.oilDisplayTitle
-                              : (job.serviceTitle ?? 'طلب خدمة'),
+                              : job.isPartsOrder
+                                  ? (job.partName.isNotEmpty
+                                      ? job.partName
+                                      : (job.serviceTitle ?? 'قطع غيار'))
+                                  : (job.serviceTitle ?? 'طلب خدمة'),
                       style: const TextStyle(fontWeight: FontWeight.w700),
                     ),
                     const SizedBox(height: 2),

@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:barrr/core/app_scope.dart';
+import 'package:barrr/core/app_snackbar.dart';
+import 'package:barrr/core/app_sound.dart';
 import 'package:barrr/core/constants.dart';
 import 'package:barrr/core/strings.dart';
 import 'package:barrr/core/theme.dart';
@@ -26,6 +28,7 @@ import 'package:barrr/models/job_offer.dart';
 import 'package:barrr/models/warranty_claim.dart';
 import 'package:barrr/services/fcm_service.dart';
 import 'package:barrr/services/geo_write_throttle.dart';
+import 'package:barrr/services/location_service.dart';
 import 'package:barrr/services/warranty_claims_repository.dart';
 
 
@@ -45,20 +48,30 @@ class _TechnicianHomeState extends State<TechnicianHome>
   StreamSubscription? _posSub;
   StreamSubscription<List<JobOffer>>? _offersSub;
   StreamSubscription<Job?>? _activeJobSub;
+  StreamSubscription? _acceptedJobsSub;
+  Timer? _geoHeartbeat;
   late final ValueNotifier<LatLng> _meNotifier;
   List<JobOffer> _liveOffers = const [];
   final Set<String> _closedOffers = {};
+  final _knownAcceptedIds = <String>{};
+  var _acceptedWatchPrimed = false;
   Job? _activeJob;
   var _showOfferQueue = false;
   CityZone? _zone;
   var _booted = false;
   var _tab = 0;
+  var _haveLiveGeo = false;
   final _geoThrottle = GeoWriteThrottle();
   VoidCallback? _fcmFocusListener;
   FcmService? _fcm;
   Stream<AppUser?>? _userStream;
   Stream<Job?>? _activeJobStream;
   Stream<List<Job>>? _recentJobsStream;
+
+  static bool _withinOneDay(DateTime? at) {
+    if (at == null) return true;
+    return DateTime.now().difference(at) < const Duration(days: 1);
+  }
 
   @override
   void initState() {
@@ -74,7 +87,7 @@ class _TechnicianHomeState extends State<TechnicianHome>
     if (!_booted) return;
     switch (state) {
       case AppLifecycleState.resumed:
-        _startTracking();
+        unawaited(_resumeTracking());
       case AppLifecycleState.inactive:
       case AppLifecycleState.paused:
       case AppLifecycleState.hidden:
@@ -129,6 +142,48 @@ class _TechnicianHomeState extends State<TechnicianHome>
       scope.fcm.focusJobId.value = null;
     };
     scope.fcm.focusJobId.addListener(_fcmFocusListener!);
+    _acceptedJobsSub =
+        scope.jobs.watchRecentForTechnician(widget.profile.id).listen(
+      (jobs) {
+        if (!mounted) return;
+        final acceptedIds = jobs
+            .where(
+              (j) =>
+                  j.technicianId == widget.profile.id &&
+                  _withinOneDay(j.createdAt) &&
+                  (j.status == JobStatus.quoted ||
+                      j.status == JobStatus.enRoute ||
+                      j.status == JobStatus.arrived ||
+                      j.status == JobStatus.inProgress ||
+                      j.status == JobStatus.finalQuote ||
+                      j.status == JobStatus.providerQueued),
+            )
+            .map((j) => j.id)
+            .toSet();
+        if (!_acceptedWatchPrimed) {
+          _knownAcceptedIds
+            ..clear()
+            ..addAll(acceptedIds);
+          _acceptedWatchPrimed = true;
+          return;
+        }
+        final newly = acceptedIds.difference(_knownAcceptedIds);
+        _knownAcceptedIds
+          ..clear()
+          ..addAll(acceptedIds);
+        if (newly.isEmpty) return;
+        unawaited(AppSoundService.playAcceptClient());
+        setState(() {
+          _tab = 0;
+          _showOfferQueue = false;
+        });
+        AppSnackBar.showSuccess(
+          context,
+          'العميل قبل عرضك — راجع الطلب النشط',
+        );
+      },
+      onError: (_) {},
+    );
     _boot();
   }
 
@@ -143,10 +198,11 @@ class _TechnicianHomeState extends State<TechnicianHome>
     final fallback = zone != null
         ? LatLng(zone.centerLat, zone.centerLng)
         : const LatLng(AppConstants.defaultLat, AppConstants.defaultLng);
-    final me = await scope.location.currentOrDefault(fallback: fallback);
-    _meNotifier.value = me;
+    final located = await scope.location.currentWithStatus(fallback: fallback);
+    _meNotifier.value = located.latLng;
+    _haveLiveGeo = located.outcome == LocationOutcome.ok;
     _zone = zone;
-    _startTracking();
+    _startTracking(writeInitialGeo: _haveLiveGeo);
     unawaited(scope.users.ensureProviderReady(widget.profile.id));
     unawaited(scope.jobs.normalizeProviderQueue(widget.profile.id));
     unawaited(
@@ -157,16 +213,41 @@ class _TechnicianHomeState extends State<TechnicianHome>
     if (mounted) setState(() {});
   }
 
-  void _startTracking() {
+  Future<void> _resumeTracking() async {
+    final scope = AppScope.of(context);
+    final located = await scope.location.currentWithStatus(
+      fallback: _meNotifier.value,
+    );
+    if (!mounted) return;
+    if (located.outcome == LocationOutcome.ok) {
+      _meNotifier.value = located.latLng;
+      _haveLiveGeo = true;
+      _startTracking(writeInitialGeo: true);
+      return;
+    }
+    _startTracking();
+  }
+
+  void _startTracking({bool writeInitialGeo = false}) {
     _posSub?.cancel();
+    _geoHeartbeat?.cancel();
     final scope = AppScope.of(context);
     _posSub = scope.location.track().listen((p) {
       final next = LatLng(p.latitude, p.longitude);
       _meNotifier.value = next;
+      _haveLiveGeo = true;
       final geo = GeoPoint(p.latitude, p.longitude);
       if (!_geoThrottle.shouldWrite(geo)) return;
       scope.users.setGeo(widget.profile.id, geo);
     });
+    _geoHeartbeat = Timer.periodic(AppConstants.geoHeartbeatInterval, (_) {
+      if (!_haveLiveGeo) return;
+      final me = _meNotifier.value;
+      final geo = GeoPoint(me.latitude, me.longitude);
+      if (!_geoThrottle.shouldWrite(geo, force: true)) return;
+      scope.users.setGeo(widget.profile.id, geo);
+    });
+    if (!writeInitialGeo) return;
     final me = _meNotifier.value;
     final geo = GeoPoint(me.latitude, me.longitude);
     if (_geoThrottle.shouldWrite(geo, force: true)) {
@@ -177,6 +258,8 @@ class _TechnicianHomeState extends State<TechnicianHome>
   void _stopTracking() {
     _posSub?.cancel();
     _posSub = null;
+    _geoHeartbeat?.cancel();
+    _geoHeartbeat = null;
   }
 
   @override
@@ -188,6 +271,7 @@ class _TechnicianHomeState extends State<TechnicianHome>
     _stopTracking();
     _offersSub?.cancel();
     _activeJobSub?.cancel();
+    _acceptedJobsSub?.cancel();
     _meNotifier.dispose();
     super.dispose();
   }
@@ -242,7 +326,18 @@ class _TechnicianHomeState extends State<TechnicianHome>
                 _liveOffers.where((o) => o.id != id).toList(growable: false);
             if (_liveOffers.isEmpty) _showOfferQueue = false;
           }),
-          onLocated: (point) => _meNotifier.value = point,
+          haveLiveGeo: _haveLiveGeo,
+          onLocated: (point) {
+            _meNotifier.value = point;
+            _haveLiveGeo = true;
+            final geo = GeoPoint(point.latitude, point.longitude);
+            if (_geoThrottle.shouldWrite(geo, force: true)) {
+              unawaited(
+                AppScope.of(context).users.setGeo(widget.profile.id, geo),
+              );
+            }
+            if (mounted) setState(() {});
+          },
         ),
         _ordersTab(userStream, _ensureRecentJobs()),
         _walletTab(userStream),
@@ -387,6 +482,7 @@ class _TechnicianMapTab extends StatelessWidget {
     required this.onSoftDismissOffer,
     required this.onConsumedOffer,
     required this.onLocated,
+    required this.haveLiveGeo,
   });
 
   final String profileId;
@@ -400,6 +496,7 @@ class _TechnicianMapTab extends StatelessWidget {
   final ValueChanged<String> onSoftDismissOffer;
   final ValueChanged<String> onConsumedOffer;
   final ValueChanged<LatLng> onLocated;
+  final bool haveLiveGeo;
 
   @override
   Widget build(BuildContext context) {
@@ -463,6 +560,39 @@ class _TechnicianMapTab extends StatelessWidget {
                                       ],
                                     ),
                                   ),
+                                  if (!haveLiveGeo)
+                                    Material(
+                                      color: const Color(0xFFFFF3E0),
+                                      child: Padding(
+                                        padding: const EdgeInsets.fromLTRB(
+                                          16,
+                                          10,
+                                          16,
+                                          10,
+                                        ),
+                                        child: Row(
+                                          children: [
+                                            const Icon(
+                                              Icons.location_off_outlined,
+                                              color: Color(0xFFE65100),
+                                              size: 20,
+                                            ),
+                                            const SizedBox(width: 10),
+                                            const Expanded(
+                                              child: Text(
+                                                'لم يُحدَّد موقعك الفعلي بعد. اضغط زر الموقع على الخريطة واسمح بالوصول.',
+                                                style: TextStyle(
+                                                  fontSize: 12.5,
+                                                  height: 1.35,
+                                                  fontWeight: FontWeight.w600,
+                                                  color: Color(0xFFBF360C),
+                                                ),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
                                   StreamBuilder<List<WarrantyClaim>>(
                                     stream: WarrantyClaimsRepository()
                                         .watchOpenForProvider(me.id),

@@ -20,20 +20,24 @@ class AppConstants {
   static const maxProvidersPerQuery = 200;
   /// أقصى عدد مرشحين نهائيين يُرسلون للعميل في جولة واحدة.
   static const maxCandidatesPerDispatch = 50;
+  /// أقصى عمر لموقع الفني الميداني قبل استبعاده من التوزيع.
+  static const maxTechnicianGeoAge = Duration(hours: 2);
+  /// إعادة كتابة الموقع حتى مع ثبات الحركة (نبضة توزيع).
+  static const geoHeartbeatInterval = Duration(minutes: 5);
   static const minServiceAmount = 3000.0;
   /// أقصى تخفيض مسموح عن العرض المبدئي (20%).
   static const maxPriceReductionRatio = 0.20;
 
-  /// مبلغ الخدمة: 3000 على الأقل، ومن مضاعفات 1000 (ينتهي بـ 000).
+  /// مبلغ الخدمة: 3000 على الأقل، ومن مضاعفات 1000.
   static String? serviceAmountError(num? value) {
     if (value == null) {
-      return 'أدخل مبلغاً ينتهي بـ 000، والحد الأدنى 3000';
+      return 'أدخل مبلغاً صحيحاً';
     }
     final rounded = value.round();
     if ((value - rounded).abs() > 0.01 ||
         rounded < minServiceAmount ||
         rounded % 1000 != 0) {
-      return 'أقل مبلغ 3000 ويجب أن ينتهي بـ 000';
+      return 'أدخل مبلغاً صحيحاً';
     }
     return null;
   }

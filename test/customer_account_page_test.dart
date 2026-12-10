@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:barrr/core/strings.dart';
 import 'package:barrr/features/customer/customer_account_page.dart';
 import 'package:barrr/legal/terms_of_use.dart';
 import 'package:barrr/models/app_user.dart';
@@ -40,23 +41,14 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('بياناتي'), findsOneWidget);
+    expect(find.text('خدماتي'), findsOneWidget);
+    expect(find.text('الإعدادات'), findsOneWidget);
+    expect(find.text('الخصوصية'), findsOneWidget);
+    expect(find.text('المساعدة'), findsOneWidget);
     expect(find.text('الطلبات'), findsNothing);
     expect(find.text('المحفظة'), findsNothing);
     expect(find.text('تحديد عنوانك'), findsNothing);
-
-    await tester.scrollUntilVisible(
-      find.text('الخصوصية'),
-      250,
-      scrollable: find.byType(Scrollable).first,
-    );
-    expect(find.text('إعدادات التطبيق'), findsOneWidget);
-    expect(find.text('الخصوصية'), findsOneWidget);
-
-    await tester.scrollUntilVisible(
-      find.text('المساعدة'),
-      250,
-      scrollable: find.byType(Scrollable).first,
-    );
-    expect(find.text('المساعدة'), findsOneWidget);
+    expect(find.text(AppStrings.phone), findsNothing);
+    expect(find.text(AppStrings.password), findsNothing);
   });
 }

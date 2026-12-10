@@ -13,6 +13,7 @@ import 'package:barrr/features/customer/wash_job_details.dart';
 import 'package:barrr/features/oil_workshop/oil_job_details.dart';
 import 'package:barrr/features/shared/field_ui.dart';
 import 'package:barrr/features/technician/tech_job_details.dart';
+import 'package:barrr/models/job.dart';
 import 'package:barrr/models/job_offer.dart';
 
 /// طابور عروض واردة لمزوّد الخدمة (فني / ورشة زيوت / …).
@@ -345,8 +346,7 @@ class _OfferCardState extends State<_OfferCard> {
     final parsed = double.tryParse(_price.text.replaceAll(',', '').trim());
     final amountError = AppConstants.serviceAmountError(parsed);
     if (amountError != null || parsed == null) {
-      setState(() => _error =
-          amountError ?? 'أدخل مبلغاً ينتهي بـ 000، والحد الأدنى 3000');
+      setState(() => _error = amountError ?? 'أدخل مبلغاً صحيحاً');
       return;
     }
     setState(() {
@@ -489,7 +489,37 @@ class _OfferCardState extends State<_OfferCard> {
                   ),
                   const SizedBox(height: 12),
                   if (tow)
-                    TowJobDetailsCard.fromOffer(offer, compact: true)
+                    StreamBuilder<Job?>(
+                      stream: AppScope.of(context).jobs.watchJob(offer.jobId),
+                      builder: (context, jobSnap) {
+                        final job = jobSnap.data;
+                        final dropoff = offer.dropoffLocation ??
+                            job?.dropoffLocation;
+                        final dropoffLabel = offer.dropoffLabel.trim().isNotEmpty
+                            ? offer.dropoffLabel
+                            : (job?.dropoffLabel ?? '');
+                        return TowJobDetailsCard(
+                          pickupLabel: offer.pickupLabel.isNotEmpty
+                              ? offer.pickupLabel
+                              : (job?.pickupLabel ?? ''),
+                          dropoffLabel: dropoffLabel,
+                          pickupLocation:
+                              offer.pickupLocation ?? offer.approxLocation,
+                          dropoffLocation: dropoff,
+                          vehicleTypeTitle: offer.vehicleTypeTitle ??
+                              job?.vehicleTypeTitle,
+                          landmark: offer.landmark.isNotEmpty
+                              ? offer.landmark
+                              : (job?.landmark ?? ''),
+                          partNote: offer.partNote.isNotEmpty
+                              ? offer.partNote
+                              : (job?.partNote ?? ''),
+                          distanceKm: offer.distanceKm,
+                          compact: true,
+                          showExactCoords: false,
+                        );
+                      },
+                    )
                   else if (wash)
                     WashJobDetailsCard.fromOffer(offer, compact: true)
                   else if (oil)
@@ -515,7 +545,6 @@ class _OfferCardState extends State<_OfferCard> {
                     decoration: const InputDecoration(
                       labelText: AppStrings.initialPrice,
                       hintText: '5,000',
-                      helperText: 'الحد الأدنى 3,000 وينتهي بـ 000',
                       border: OutlineInputBorder(),
                     ),
                   ),

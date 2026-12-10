@@ -6,6 +6,7 @@ import 'package:barrr/core/app_snackbar.dart';
 import 'package:barrr/core/strings.dart';
 import 'package:barrr/core/theme.dart';
 import 'package:barrr/core/user_error.dart';
+import 'package:barrr/features/customer/parts_job_details.dart';
 import 'package:barrr/features/customer/parts_offers_section.dart';
 import 'package:barrr/features/customer/quote_compare_list.dart';
 import 'package:barrr/features/customer/tow_job_details.dart';
@@ -132,6 +133,9 @@ class _CustomerJobPanelState extends State<CustomerJobPanel> {
         ] else if (job.isOilOrder) ...[
           const SizedBox(height: 10),
           OilJobDetailsCard.fromJob(job, compact: true, showPhone: true),
+        ] else if (job.isPartsOrder) ...[
+          const SizedBox(height: 10),
+          PartsJobDetailsCard.fromJob(job, compact: true),
         ] else if (job.vehicleTypeTitle != null &&
             job.vehicleTypeTitle!.trim().isNotEmpty) ...[
           const SizedBox(height: 2),
@@ -1111,7 +1115,8 @@ class _CustomerJobPanelState extends State<CustomerJobPanel> {
             ScaffoldMessenger.of(context).showSnackBar(
               const SnackBar(content: Text('تم تأكيد استلام الطلب.')),
             );
-          } catch (e) {
+          } catch (e, st) {
+            debugPrint('customerConfirmPartsReceived failed: $e\n$st');
             if (!context.mounted) return;
             ScaffoldMessenger.of(context).showSnackBar(
               SnackBar(

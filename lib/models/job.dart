@@ -229,6 +229,7 @@ class Job {
   bool get isEmergency => matchingMode == MatchingMode.emergency;
 
   bool get customerCanCancel {
+    // بعد انطلاق الطلب في الطريق لا يُلغى من العميل.
     const open = {
       JobStatus.dispatching,
       JobStatus.offerPending,
@@ -236,14 +237,8 @@ class Job {
       JobStatus.quoted,
       JobStatus.providerQueued,
       JobStatus.noTechnician,
-      JobStatus.enRoute,
-      JobStatus.arrived,
-      JobStatus.finalQuote,
     };
-    if (open.contains(status)) return true;
-    // قطع غيار: الإلغاء متاح بعد الشحن (مع صورة القطعة) حتى تأكيد الاستلام.
-    if (isPartsOrder && status == JobStatus.inProgress) return true;
-    return false;
+    return open.contains(status);
   }
 
   bool get technicianCanWithdraw {

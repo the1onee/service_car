@@ -1,9 +1,10 @@
+import 'dart:async';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:barrr/core/app_scope.dart';
 import 'package:barrr/core/cloudinary_config.dart';
-import 'package:barrr/core/strings.dart';
 import 'package:barrr/core/theme.dart';
 import 'package:barrr/core/user_error.dart';
 import 'package:barrr/features/customer/customer_request_shared.dart';
@@ -11,7 +12,6 @@ import 'package:barrr/features/notifications/notifications_screen.dart';
 import 'package:barrr/features/shared/address_map_picker.dart';
 import 'package:barrr/features/shared/field_ui.dart';
 import 'package:barrr/models/app_user.dart';
-import 'package:barrr/models/job.dart';
 import 'package:barrr/models/service_item.dart';
 import 'package:barrr/services/cloudinary_upload.dart';
 import 'package:barrr/services/specialties_catalog.dart';
@@ -211,38 +211,14 @@ class _PartsOrderScreenState extends State<PartsOrderScreen> {
         specialtyId: specialtyId,
         specialtyAr: _specialtyAr,
       );
-      // توزيع محلي مباشر لقطع الغيار مع إعادة محاولة — لا نعتمد على CF هنا.
-      var dispatchFailed = false;
-      for (var attempt = 0; attempt < 3; attempt++) {
-        try {
-          await scope.dispatch
-              .dispatch(jobId)
-              .timeout(const Duration(seconds: 25));
-          // تأكد أن الطلب خرج من حالة التوزيع.
-          final job = await scope.jobs.watchJob(jobId).first.timeout(
-                const Duration(seconds: 5),
-              );
-          if (job != null &&
-              (job.status == JobStatus.offerPending ||
-                  job.status == JobStatus.noTechnician ||
-                  job.status == JobStatus.comparing)) {
-            dispatchFailed = false;
-            break;
-          }
-          dispatchFailed = true;
-        } catch (_) {
-          dispatchFailed = true;
-        }
-      }
+      // الطلب يُنشأ أصلاً بحالة dispatching؛ السيرفر يكمل التوزيع.
+      // لا نعرض «تعذر بدء المطابقة» بعد إنشاء ناجح.
+      unawaited(
+        scope.dispatch.dispatch(jobId).timeout(const Duration(seconds: 12)),
+      );
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            dispatchFailed
-                ? AppStrings.jobCreatedDispatchFailed
-                : 'تم الإرسال',
-          ),
-        ),
+        const SnackBar(content: Text('تم الإرسال')),
       );
       Navigator.of(context).pop(
         PartsOrderResult(jobId: jobId, goOrders: false),

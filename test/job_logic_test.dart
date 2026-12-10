@@ -133,7 +133,7 @@ void main() {
       );
       expect(
         _job(id: '2', status: JobStatus.enRoute).customerCanCancel,
-        isTrue,
+        isFalse,
       );
       expect(
         _job(id: '2q', status: JobStatus.providerQueued).customerCanCancel,
@@ -149,7 +149,7 @@ void main() {
           status: JobStatus.inProgress,
           serviceId: 'parts',
         ).customerCanCancel,
-        isTrue,
+        isFalse,
       );
       expect(
         _job(id: '4', status: JobStatus.completed).customerCanCancel,

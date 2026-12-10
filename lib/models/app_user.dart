@@ -23,6 +23,7 @@ class AppUser {
     this.ratingCount = 0,
     this.isOnline = false,
     this.geo,
+    this.geoUpdatedAt,
     this.serviceIds = const [],
     this.vehicleTypeIds = const [],
     this.specialtyId = '',
@@ -53,6 +54,8 @@ class AppUser {
   final int ratingCount;
   final bool isOnline;
   final GeoPoint? geo;
+  /// آخر تحديث GPS/موقع — للفنيين الميدانيين.
+  final DateTime? geoUpdatedAt;
   final List<String> serviceIds;
   /// أنواع السيارات التي يستطيع الفني العمل عليها (صالون، باص…).
   final List<String> vehicleTypeIds;
@@ -92,8 +95,20 @@ class AppUser {
 
   bool get hasSavedAddress => address.trim().isNotEmpty && geo != null;
 
-  /// يظهر بعد الدخول مرة واحدة حتى يُكمل الاسم والعنوان.
-  bool get needsProfileSetup => !hasRealName || !hasSavedAddress;
+  /// فني ميداني (غسيل / سطحة / صيانة…) يعتمد على GPS لا عنوان ثابت.
+  bool get usesLiveLocation => isTechnician;
+
+  /// موقع GPS صالح للتوزيع (موجود، وليس قديماً جداً إن وُجد طابع زمني).
+  bool get hasFreshLiveGeo {
+    if (geo == null) return false;
+    final at = geoUpdatedAt;
+    if (at == null) return true;
+    return DateTime.now().difference(at) <= AppConstants.maxTechnicianGeoAge;
+  }
+
+  /// يظهر بعد الدخول مرة واحدة حتى يُكمل الاسم (والعنوان للورش/العميل).
+  bool get needsProfileSetup =>
+      !hasRealName || (!usesLiveLocation && !hasSavedAddress);
 
   bool get isTechnician => role == UserRole.technician;
   bool get isWorkshop => role == UserRole.workshop;
@@ -144,6 +159,8 @@ class AppUser {
         'ratingCount': ratingCount,
         'isOnline': isOnline,
         'geo': geo,
+        if (geoUpdatedAt != null)
+          'geoUpdatedAt': Timestamp.fromDate(geoUpdatedAt!),
         'serviceIds': serviceIds,
         'vehicleTypeIds': vehicleTypeIds,
         'specialtyId': specialtyId,
@@ -196,6 +213,7 @@ class AppUser {
       ratingCount: (d['ratingCount'] as num?)?.toInt() ?? 0,
       isOnline: d['isOnline'] == true,
       geo: d['geo'] as GeoPoint?,
+      geoUpdatedAt: _readDateTime(d['geoUpdatedAt']),
       serviceIds: List<String>.from(d['serviceIds'] as List? ?? const []),
       vehicleTypeIds:
           List<String>.from(d['vehicleTypeIds'] as List? ?? const []),
@@ -233,6 +251,24 @@ class AppUser {
     return status;
   }
 
+  static DateTime? _readDateTime(Object? raw) {
+    if (raw is Timestamp) return raw.toDate();
+    if (raw is DateTime) return raw;
+    if (raw is int) {
+      return DateTime.fromMillisecondsSinceEpoch(raw, isUtc: true).toLocal();
+    }
+    if (raw is Map) {
+      final seconds = raw['_seconds'] ?? raw['seconds'];
+      if (seconds is num) {
+        return DateTime.fromMillisecondsSinceEpoch(
+          seconds.round() * 1000,
+          isUtc: true,
+        ).toLocal();
+      }
+    }
+    return null;
+  }
+
   AppUser copyWith({
     String? name,
     String? phone,
@@ -240,6 +276,7 @@ class AppUser {
     String? photoUrl,
     bool? isOnline,
     GeoPoint? geo,
+    DateTime? geoUpdatedAt,
     List<String>? serviceIds,
     List<String>? vehicleTypeIds,
     String? specialtyId,
@@ -265,6 +302,7 @@ class AppUser {
       ratingCount: ratingCount,
       isOnline: isOnline ?? this.isOnline,
       geo: geo ?? this.geo,
+      geoUpdatedAt: geoUpdatedAt ?? this.geoUpdatedAt,
       serviceIds: serviceIds ?? this.serviceIds,
       vehicleTypeIds: vehicleTypeIds ?? this.vehicleTypeIds,
       specialtyId: specialtyId ?? this.specialtyId,

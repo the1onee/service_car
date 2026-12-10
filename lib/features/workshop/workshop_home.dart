@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:barrr/core/app_scope.dart';
 import 'package:barrr/core/app_snackbar.dart';
+import 'package:barrr/core/app_sound.dart';
 import 'package:barrr/core/cloudinary_config.dart';
 import 'package:barrr/core/constants.dart';
 import 'package:barrr/core/theme.dart';
@@ -50,20 +51,64 @@ class _WorkshopHomeState extends State<WorkshopHome> {
   List<JobOffer> _submittedOffers = const [];
   StreamSubscription? _offersSub;
   StreamSubscription? _submittedSub;
+  StreamSubscription? _acceptedJobsSub;
   Stream<AppUser?>? _userStream;
   Stream<List<Job>>? _recentJobsStream;
   Stream<AppSettings>? _settingsStream;
+  final _boardScroll = ScrollController();
+  final _knownAcceptedIds = <String>{};
+  final _attentionJobIds = <String>{};
+  List<Job> _liveAcceptedJobs = const [];
+  var _acceptedWatchPrimed = false;
 
   static bool _withinOneDay(DateTime? at) {
     if (at == null) return true;
     return DateTime.now().difference(at) < const Duration(days: 1);
   }
 
+  static bool _isAcceptedBoardStatus(JobStatus s) =>
+      s == JobStatus.quoted ||
+      s == JobStatus.enRoute ||
+      s == JobStatus.arrived ||
+      s == JobStatus.inProgress ||
+      s == JobStatus.finalQuote ||
+      s == JobStatus.providerQueued;
+
+  static bool _needsWorkshopAction(JobStatus s) =>
+      s == JobStatus.quoted ||
+      s == JobStatus.enRoute ||
+      s == JobStatus.arrived ||
+      s == JobStatus.providerQueued;
+
   List<JobOffer> get _freshPending =>
       _pendingOffers.where((o) => _withinOneDay(o.createdAt)).toList();
 
   List<JobOffer> get _freshSubmitted =>
       _submittedOffers.where((o) => _withinOneDay(o.createdAt)).toList();
+
+  List<Job> get _actionAcceptedJobs {
+    final list = _liveAcceptedJobs
+        .where((j) => _needsWorkshopAction(j.status))
+        .toList();
+    list.sort((a, b) {
+      final aHot = _attentionJobIds.contains(a.id) ? 0 : 1;
+      final bHot = _attentionJobIds.contains(b.id) ? 0 : 1;
+      if (aHot != bHot) return aHot - bHot;
+      return b.createdAt.compareTo(a.createdAt);
+    });
+    return list;
+  }
+
+  void _scrollBoardToTop() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!_boardScroll.hasClients) return;
+      _boardScroll.animateTo(
+        0,
+        duration: const Duration(milliseconds: 280),
+        curve: Curves.easeOutCubic,
+      );
+    });
+  }
 
   @override
   void didChangeDependencies() {
@@ -77,10 +122,14 @@ class _WorkshopHomeState extends State<WorkshopHome> {
     _fcmFocusListener = () {
       final id = scope.fcm.focusJobId.value;
       if (id == null || id.isEmpty || !mounted) return;
+      final acceptedFocus = _knownAcceptedIds.contains(id);
       setState(() {
         _tab = 0;
-        _filter = _BoardFilter.incoming;
+        _filter =
+            acceptedFocus ? _BoardFilter.accepted : _BoardFilter.incoming;
+        if (acceptedFocus) _attentionJobIds.add(id);
       });
+      if (acceptedFocus) _scrollBoardToTop();
       scope.fcm.focusJobId.value = null;
     };
     scope.fcm.focusJobId.addListener(_fcmFocusListener!);
@@ -106,6 +155,52 @@ class _WorkshopHomeState extends State<WorkshopHome> {
         setState(() => _submittedOffers = const []);
       },
     );
+    _acceptedJobsSub =
+        scope.jobs.watchRecentForTechnician(widget.profile.id).listen(
+      (jobs) {
+        if (!mounted) return;
+        final accepted = jobs
+            .where(
+              (j) =>
+                  j.technicianId == widget.profile.id &&
+                  _withinOneDay(j.createdAt) &&
+                  _isAcceptedBoardStatus(j.status),
+            )
+            .toList();
+        final acceptedIds = accepted.map((j) => j.id).toSet();
+        _attentionJobIds.removeWhere((id) => !acceptedIds.contains(id));
+        if (!_acceptedWatchPrimed) {
+          _knownAcceptedIds
+            ..clear()
+            ..addAll(acceptedIds);
+          _acceptedWatchPrimed = true;
+          setState(() => _liveAcceptedJobs = accepted);
+          return;
+        }
+        final newly = acceptedIds.difference(_knownAcceptedIds);
+        _knownAcceptedIds
+          ..clear()
+          ..addAll(acceptedIds);
+        if (newly.isEmpty) {
+          setState(() => _liveAcceptedJobs = accepted);
+          return;
+        }
+        unawaited(AppSoundService.playAcceptClient());
+        setState(() {
+          _liveAcceptedJobs = accepted;
+          _attentionJobIds.addAll(newly);
+          _tab = 0;
+          _filter = _BoardFilter.accepted;
+          _quoting = null;
+        });
+        _scrollBoardToTop();
+        AppSnackBar.showSuccess(
+          context,
+          'العميل قبل عرضك — الطلب أمامك للتنفيذ',
+        );
+      },
+      onError: (_) {},
+    );
   }
 
   Stream<List<Job>> _ensureRecentJobs() {
@@ -125,6 +220,8 @@ class _WorkshopHomeState extends State<WorkshopHome> {
   void dispose() {
     _offersSub?.cancel();
     _submittedSub?.cancel();
+    _acceptedJobsSub?.cancel();
+    _boardScroll.dispose();
     if (_fcmFocusListener != null) {
       _fcm?.focusJobId.removeListener(_fcmFocusListener!);
     }
@@ -177,6 +274,7 @@ class _WorkshopHomeState extends State<WorkshopHome> {
             shippedPartImageUrl: url,
           );
       if (!mounted) return;
+      setState(() => _attentionJobIds.remove(job.id));
       AppSnackBar.showSuccess(context, 'تم إرسال القطعة — العميل يراها في الطريق.');
     } catch (e) {
       if (!mounted) return;
@@ -464,6 +562,7 @@ class _WorkshopHomeState extends State<WorkshopHome> {
           ),
           Expanded(
             child: ListView(
+              controller: _boardScroll,
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
               children: [
                 Text.rich(
@@ -541,11 +640,30 @@ class _WorkshopHomeState extends State<WorkshopHome> {
                     );
                   },
                 ),
+                if (_actionAcceptedJobs.isNotEmpty) ...[
+                  const SizedBox(height: 14),
+                  _CustomerAcceptedBanner(
+                    count: _actionAcceptedJobs.length,
+                    hasFresh: _attentionJobIds.isNotEmpty,
+                  ),
+                  const SizedBox(height: 10),
+                  for (final job in _actionAcceptedJobs)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: _AcceptedJobCard(
+                        job: job,
+                        highlight: _attentionJobIds.contains(job.id),
+                        onShip: () => _markShipped(job),
+                        onCancel: () => _cancelJob(job),
+                      ),
+                    ),
+                ],
                 const SizedBox(height: 14),
                 _SegmentBar(
                   filter: _filter,
                   incomingCount: pending.length,
                   waitingCount: waiting.length,
+                  acceptedCount: _liveAcceptedJobs.length,
                   onChanged: (f) => setState(() => _filter = f),
                 ),
                 const SizedBox(height: 12),
@@ -571,36 +689,10 @@ class _WorkshopHomeState extends State<WorkshopHome> {
                         padding: const EdgeInsets.only(bottom: 10),
                         child: _WaitingOfferCard(offer: offer),
                       ),
-                ] else
-                  StreamBuilder<List<Job>>(
-                    stream: _ensureRecentJobs(),
-                    builder: (context, snap) {
-                      if (snap.connectionState == ConnectionState.waiting &&
-                          !snap.hasData &&
-                          !snap.hasError) {
-                        return const Padding(
-                          padding: EdgeInsets.symmetric(vertical: 24),
-                          child: Center(child: CircularProgressIndicator()),
-                        );
-                      }
-                      if (snap.hasError) {
-                        return const _EmptyBox(
-                          'تعذر تحميل الطلبات. تحقق من الاتصال وأعد المحاولة.',
-                        );
-                      }
-                      final jobs = snap.data ?? const <Job>[];
-                      final accepted = jobs
-                          .where(
-                            (j) =>
-                                _withinOneDay(j.createdAt) &&
-                                (j.status == JobStatus.quoted ||
-                                    j.status == JobStatus.enRoute ||
-                                    j.status == JobStatus.arrived ||
-                                    j.status == JobStatus.inProgress ||
-                                    j.status == JobStatus.finalQuote),
-                          )
-                          .toList();
-                      // ترحيل طلبات quoted القديمة إلى enRoute دون انتظار فتح التفاصيل.
+                ] else ...[
+                  Builder(
+                    builder: (context) {
+                      final accepted = _liveAcceptedJobs;
                       for (final j in accepted) {
                         if (j.status == JobStatus.quoted &&
                             j.technicianId != null) {
@@ -609,16 +701,23 @@ class _WorkshopHomeState extends State<WorkshopHome> {
                               .promotePartsQuotedToEnRoute(j.id);
                         }
                       }
+                      final rest = accepted
+                          .where((j) => !_needsWorkshopAction(j.status))
+                          .toList();
                       if (accepted.isEmpty) {
                         return const _EmptyBox('لا توجد طلبات قيد التنفيذ.');
                       }
+                      if (rest.isEmpty) {
+                        return const SizedBox.shrink();
+                      }
                       return Column(
                         children: [
-                          for (final job in accepted)
+                          for (final job in rest)
                             Padding(
                               padding: const EdgeInsets.only(bottom: 10),
                               child: _AcceptedJobCard(
                                 job: job,
+                                highlight: false,
                                 onShip: () => _markShipped(job),
                                 onCancel: () => _cancelJob(job),
                               ),
@@ -627,6 +726,7 @@ class _WorkshopHomeState extends State<WorkshopHome> {
                       );
                     },
                   ),
+                ],
               ],
             ),
           ),
@@ -697,17 +797,69 @@ class _LockBanner extends StatelessWidget {
   }
 }
 
+class _CustomerAcceptedBanner extends StatelessWidget {
+  const _CustomerAcceptedBanner({
+    required this.count,
+    required this.hasFresh,
+  });
+
+  final int count;
+  final bool hasFresh;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+      decoration: BoxDecoration(
+        color: AppColors.emeraldTint,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: AppColors.emeraldDeep.withValues(alpha: 0.28),
+        ),
+      ),
+      child: Row(
+        children: [
+          Icon(
+            hasFresh ? Icons.notifications_active_rounded : Icons.task_alt_rounded,
+            color: AppColors.emeraldDeep,
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              hasFresh
+                  ? (count == 1
+                      ? 'العميل قبل عرضك — نفّذ الطلب الآن'
+                      : 'العميل قبل $count عروض — نفّذها الآن')
+                  : (count == 1
+                      ? 'طلب بانتظار تجهيزك وإرساله'
+                      : '$count طلبات بانتظار التجهيز والإرسال'),
+              style: const TextStyle(
+                fontWeight: FontWeight.w800,
+                fontSize: 13.5,
+                color: AppColors.emeraldDeep,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _SegmentBar extends StatelessWidget {
   const _SegmentBar({
     required this.filter,
     required this.incomingCount,
     required this.waitingCount,
+    required this.acceptedCount,
     required this.onChanged,
   });
 
   final _BoardFilter filter;
   final int incomingCount;
   final int waitingCount;
+  final int acceptedCount;
   final ValueChanged<_BoardFilter> onChanged;
 
   @override
@@ -778,7 +930,7 @@ class _SegmentBar extends StatelessWidget {
         children: [
           chip(_BoardFilter.incoming, 'جديدة', count: incomingCount),
           chip(_BoardFilter.waiting, 'انتظار', count: waitingCount),
-          chip(_BoardFilter.accepted, 'تنفيذ'),
+          chip(_BoardFilter.accepted, 'تنفيذ', count: acceptedCount),
         ],
       ),
     );
@@ -962,11 +1114,13 @@ class _AcceptedJobCard extends StatelessWidget {
     required this.job,
     required this.onShip,
     required this.onCancel,
+    this.highlight = false,
   });
 
   final Job job;
   final VoidCallback onShip;
   final VoidCallback onCancel;
+  final bool highlight;
 
   @override
   Widget build(BuildContext context) {
@@ -986,17 +1140,24 @@ class _AcceptedJobCard extends StatelessWidget {
         job.status == JobStatus.finalQuote;
     final canShip = job.status == JobStatus.quoted ||
         job.status == JobStatus.enRoute ||
-        job.status == JobStatus.arrived;
+        job.status == JobStatus.arrived ||
+        job.status == JobStatus.providerQueued;
 
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: highlight ? AppColors.emeraldTint : Colors.white,
         borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: highlight
+              ? AppColors.emeraldDeep.withValues(alpha: 0.45)
+              : Colors.transparent,
+          width: highlight ? 1.6 : 0,
+        ),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: 0.04),
-            blurRadius: 8,
+            color: Colors.black.withValues(alpha: highlight ? 0.07 : 0.04),
+            blurRadius: highlight ? 12 : 8,
             offset: const Offset(0, 2),
           ),
         ],
@@ -1004,6 +1165,24 @@ class _AcceptedJobCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          if (highlight) ...[
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              decoration: BoxDecoration(
+                color: AppColors.emeraldDeep,
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: const Text(
+                'العميل وافق الآن',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 11,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ),
+            const SizedBox(height: 10),
+          ],
           Row(
             children: [
               Expanded(
@@ -1016,11 +1195,11 @@ class _AcceptedJobCard extends StatelessWidget {
                 ),
               ),
               Text(
-                _statusAr(job.status),
-                style: const TextStyle(
+                highlight ? 'نفّذ الآن' : _statusAr(job.status),
+                style: TextStyle(
                   fontSize: 11,
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.inkSoft,
+                  fontWeight: FontWeight.w700,
+                  color: highlight ? AppColors.emeraldDeep : AppColors.inkSoft,
                 ),
               ),
             ],
@@ -1125,6 +1304,7 @@ class _AcceptedJobCard extends StatelessWidget {
         JobStatus.quoted => 'بانتظار التجهيز',
         JobStatus.enRoute => 'جاري التجهيز',
         JobStatus.arrived => 'جاهز للإرسال',
+        JobStatus.providerQueued => 'بانتظار دورك',
         JobStatus.inProgress => 'أُرسل — بانتظار استلام العميل',
         JobStatus.finalQuote => 'أُرسل — بانتظار الاستلام',
         JobStatus.completed => 'تم الاستلام',

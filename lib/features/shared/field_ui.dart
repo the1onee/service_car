@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
@@ -12,6 +14,7 @@ import 'package:barrr/core/theme.dart';
 import 'package:barrr/features/shared/app_network_or_data_image.dart';
 import 'package:barrr/models/app_user.dart';
 import 'package:barrr/models/job.dart';
+import 'package:barrr/services/location_service.dart';
 import 'package:barrr/services/user_repository.dart';
 
 class FieldNavItem {
@@ -318,14 +321,52 @@ class _ProviderActiveSwitchState extends State<ProviderActiveSwitch> {
     if (_busy) return;
     setState(() => _busy = true);
     try {
-      final result =
-          await AppScope.of(context).users.setOnline(widget.user.id, value);
+      final scope = AppScope.of(context);
+      GeoPoint? liveGeo;
+      if (value && widget.user.usesLiveLocation) {
+        final loc = await scope.location.currentWithStatus();
+        if (!mounted) return;
+        if (loc.outcome == LocationOutcome.ok) {
+          liveGeo = GeoPoint(loc.latLng.latitude, loc.latLng.longitude);
+        } else if (!widget.user.hasFreshLiveGeo) {
+          AppSnackBar.showError(
+            context,
+            LocationService.messageFor(loc.outcome),
+            action: loc.outcome == LocationOutcome.deniedForever ||
+                    loc.outcome == LocationOutcome.servicesDisabled ||
+                    loc.outcome == LocationOutcome.insecureContext
+                ? SnackBarAction(
+                    label: loc.outcome == LocationOutcome.insecureContext
+                        ? 'حسناً'
+                        : 'الإعدادات',
+                    textColor: Colors.white,
+                    onPressed: () {
+                      if (loc.outcome == LocationOutcome.servicesDisabled) {
+                        scope.location.openLocationSettings();
+                      } else if (loc.outcome !=
+                          LocationOutcome.insecureContext) {
+                        scope.location.openAppSettings();
+                      }
+                    },
+                  )
+                : null,
+          );
+          return;
+        }
+      }
+      final result = await scope.users.setOnline(
+        widget.user.id,
+        value,
+        liveGeo: liveGeo,
+      );
       if (!mounted) return;
       if (!result.ok) {
         final msg = switch (result.block) {
           OnlineBlock.lowBalance => 'الرصيد غير كافٍ لتفعيل الاستقبال',
           OnlineBlock.rejected => 'الحساب مرفوض — راجع الإدارة',
           OnlineBlock.pending => 'الحساب بانتظار التوثيق',
+          OnlineBlock.locationRequired =>
+            'يلزم موقعك الحالي لتفعيل الاستقبال',
           OnlineBlock.none => 'تعذّر تغيير الحالة',
         };
         AppSnackBar.showError(context, msg);

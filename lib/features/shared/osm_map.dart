@@ -16,6 +16,7 @@ class OsmMap extends StatefulWidget {
     this.onLocated,
     this.circles = const [],
     this.markers = const [],
+    this.polylines = const [],
     this.interactive = true,
     this.onTap,
     this.showMyLocation = true,
@@ -28,6 +29,7 @@ class OsmMap extends StatefulWidget {
   final void Function(LatLng point)? onLocated;
   final List<CircleMarker> circles;
   final List<Marker> markers;
+  final List<Polyline> polylines;
   final bool interactive;
   final void Function(LatLng point)? onTap;
   final bool showMyLocation;
@@ -56,12 +58,32 @@ class _OsmMapState extends State<OsmMap> {
 
   Future<void> _goToMe() async {
     setState(() => _locating = true);
-    final result = await LocationService().currentWithStatus(fallback: widget.center);
+    final location = LocationService();
+    final result =
+        await location.currentWithStatus(fallback: widget.center);
     if (!mounted) return;
     setState(() => _locating = false);
     if (result.outcome != LocationOutcome.ok) {
+      final openSettings = result.outcome == LocationOutcome.deniedForever ||
+          result.outcome == LocationOutcome.servicesDisabled;
+      final msg = LocationService.messageFor(result.outcome);
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('تعذّر تحديد موقعك الحالي')),
+        SnackBar(
+          duration: const Duration(seconds: 6),
+          content: Text(msg),
+          action: openSettings
+              ? SnackBarAction(
+                  label: 'الإعدادات',
+                  onPressed: () {
+                    if (result.outcome == LocationOutcome.servicesDisabled) {
+                      location.openLocationSettings();
+                    } else {
+                      location.openAppSettings();
+                    }
+                  },
+                )
+              : null,
+        ),
       );
       return;
     }
@@ -100,6 +122,8 @@ class _OsmMapState extends State<OsmMap> {
               ),
             ),
             if (widget.circles.isNotEmpty) CircleLayer(circles: widget.circles),
+            if (widget.polylines.isNotEmpty)
+              PolylineLayer(polylines: widget.polylines),
             if (widget.markers.isNotEmpty) MarkerLayer(markers: widget.markers),
             const SimpleAttributionWidget(
               source: Text('OpenStreetMap'),

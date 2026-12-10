@@ -111,8 +111,8 @@ List<DispatchCandidate> filterAndRankCandidates({
       }
     }
 
-    // 5. فلترة المسافة
-    if (t.km > maxMatchKm) return false;
+    // 5. فلترة المسافة — Infinity يعني موقع مفقود/قديم
+    if (!t.km.isFinite || t.km > maxMatchKm) return false;
 
     // 6. فلترة نوع المركبة
     if (!t.isWorkshop) {

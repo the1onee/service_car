@@ -78,6 +78,14 @@ void main() {
       expect(result, isEmpty);
     });
 
+    test('excludes missing or infinite distance', () {
+      final result = filterAndRankCandidates(
+        all: [_candidate(km: double.infinity)],
+        filter: _filter(),
+      );
+      expect(result, isEmpty);
+    });
+
     test('excludes unverified candidates', () {
       final result = filterAndRankCandidates(
         all: [_candidate(verified: false)],

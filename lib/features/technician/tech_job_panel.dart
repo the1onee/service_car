@@ -149,22 +149,11 @@ class _TechJobPanelState extends State<TechJobPanel> {
                 ),
               if (job.locationRevealed) ...[
                 const SizedBox(height: 8),
-                Text(
-                  tow
-                      ? 'موقع التحميل: ${job.displayLocation.latitude.toStringAsFixed(5)}, ${job.displayLocation.longitude.toStringAsFixed(5)}'
-                      : 'موقع العميل: ${job.displayLocation.latitude.toStringAsFixed(5)}, ${job.displayLocation.longitude.toStringAsFixed(5)}',
-                ),
-                if (tow && job.dropoffLabel.trim().isNotEmpty) ...[
-                  const SizedBox(height: 4),
-                  Text('موقع التنزيل: ${job.dropoffLabel}'),
-                ],
-                if (tow && job.dropoffLocation != null) ...[
-                  const SizedBox(height: 4),
+                if (!tow)
                   Text(
-                    'إحداثيات التنزيل: ${job.dropoffLocation!.latitude.toStringAsFixed(5)}, ${job.dropoffLocation!.longitude.toStringAsFixed(5)}',
+                    'موقع العميل: ${job.displayLocation.latitude.toStringAsFixed(5)}, ${job.displayLocation.longitude.toStringAsFixed(5)}',
                   ),
-                ],
-                const SizedBox(height: 8),
+                if (!tow) const SizedBox(height: 8),
                 OutlinedButton.icon(
                   onPressed: () => openCustomerInMaps(
                     job.displayLocation.latitude,
@@ -329,7 +318,6 @@ class _TechJobPanelState extends State<TechJobPanel> {
             decoration: const InputDecoration(
               labelText: AppStrings.finalPrice,
               hintText: '5,000',
-              helperText: 'الحد الأدنى 3,000 وينتهي بـ 000',
             ),
           ),
           const SizedBox(height: 8),
@@ -354,9 +342,7 @@ class _TechJobPanelState extends State<TechJobPanel> {
                 ScaffoldMessenger.of(context).showSnackBar(
                   SnackBar(
                     content: Text(
-                      amountError ??
-                          reductionError ??
-                          'أدخل مبلغاً ينتهي بـ 000، والحد الأدنى 3000',
+                      amountError ?? reductionError ?? 'أدخل مبلغاً صحيحاً',
                     ),
                   ),
                 );
@@ -435,7 +421,6 @@ class _TechJobPanelState extends State<TechJobPanel> {
         decoration: const InputDecoration(
           labelText: AppStrings.receivedAmount,
           hintText: '25,000',
-          helperText: 'الحد الأدنى 3,000 وينتهي بـ 000',
         ),
       ),
       const SizedBox(height: 12),
@@ -458,9 +443,7 @@ class _TechJobPanelState extends State<TechJobPanel> {
                   ScaffoldMessenger.of(context).showSnackBar(
                     SnackBar(
                       content: Text(
-                        amountError ??
-                            reductionError ??
-                            'أدخل مبلغاً ينتهي بـ 000، والحد الأدنى 3000',
+                        amountError ?? reductionError ?? 'أدخل مبلغاً صحيحاً',
                       ),
                     ),
                   );

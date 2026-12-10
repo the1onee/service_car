@@ -27,6 +27,8 @@ class _CompleteProfileScreenState extends State<CompleteProfileScreen> {
   String _address = '';
   var _saving = false;
 
+  bool get _needsAddress => !widget.profile.usesLiveLocation;
+
   @override
   void initState() {
     super.initState();
@@ -63,7 +65,8 @@ class _CompleteProfileScreenState extends State<CompleteProfileScreen> {
 
   bool get _addressValid => _address.trim().isNotEmpty && _geo != null;
 
-  bool get _canSubmit => !_saving && _nameValid && _addressValid;
+  bool get _canSubmit =>
+      !_saving && _nameValid && (!_needsAddress || _addressValid);
 
   Future<void> _pickAddress() async {
     final picked = await pickAddressOnMap(
@@ -88,10 +91,12 @@ class _CompleteProfileScreenState extends State<CompleteProfileScreen> {
       AppSnackBar.showError(context, 'أدخل اسمك الحقيقي وليس رقم الهاتف');
       return;
     }
-    final geo = _geo;
-    if (geo == null || _address.trim().isEmpty) {
-      AppSnackBar.showError(context, 'حدد عنوانك على الخريطة');
-      return;
+    if (_needsAddress) {
+      final geo = _geo;
+      if (geo == null || _address.trim().isEmpty) {
+        AppSnackBar.showError(context, 'حدد عنوانك على الخريطة');
+        return;
+      }
     }
 
     setState(() => _saving = true);
@@ -99,11 +104,14 @@ class _CompleteProfileScreenState extends State<CompleteProfileScreen> {
       final scope = AppScope.of(context);
       final uid = widget.profile.id;
       await scope.users.updateProfile(uid, name: name);
-      await scope.users.setAddressAndGeo(
-        uid,
-        address: _address.trim(),
-        geo: GeoPoint(geo.latitude, geo.longitude),
-      );
+      if (_needsAddress) {
+        final geo = _geo!;
+        await scope.users.setAddressAndGeo(
+          uid,
+          address: _address.trim(),
+          geo: GeoPoint(geo.latitude, geo.longitude),
+        );
+      }
       final authUser = FirebaseAuth.instance.currentUser;
       if (authUser != null) {
         try {
@@ -162,9 +170,11 @@ class _CompleteProfileScreenState extends State<CompleteProfileScreen> {
                             ),
                           ),
                           const SizedBox(height: 6),
-                          const Text(
-                            'أدخل اسمك الحقيقي وحدد عنوانك للمتابعة. تظهر هذه الخطوة مرة واحدة فقط.',
-                            style: TextStyle(
+                          Text(
+                            _needsAddress
+                                ? 'أدخل اسمك الحقيقي وحدد عنوانك للمتابعة. تظهر هذه الخطوة مرة واحدة فقط.'
+                                : 'أدخل اسمك الحقيقي للمتابعة. موقعك يُؤخذ تلقائياً عند تفعيل الاستقبال.',
+                            style: const TextStyle(
                               fontSize: 13,
                               height: 1.45,
                               color: AppColors.inkSoft,
@@ -195,59 +205,61 @@ class _CompleteProfileScreenState extends State<CompleteProfileScreen> {
                               ),
                             ),
                           ),
-                          const SizedBox(height: 18),
-                          const Text(
-                            'العنوان',
-                            style: TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w700,
-                              color: AppColors.inkSoft,
+                          if (_needsAddress) ...[
+                            const SizedBox(height: 18),
+                            const Text(
+                              'العنوان',
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.inkSoft,
+                              ),
                             ),
-                          ),
-                          const SizedBox(height: 8),
-                          Material(
-                            color: AppColors.recessed,
-                            borderRadius: BorderRadius.circular(12),
-                            child: InkWell(
-                              onTap: _saving ? null : _pickAddress,
+                            const SizedBox(height: 8),
+                            Material(
+                              color: AppColors.recessed,
                               borderRadius: BorderRadius.circular(12),
-                              child: Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 14,
-                                  vertical: 14,
-                                ),
-                                child: Row(
-                                  children: [
-                                    const Icon(
-                                      Icons.location_on_outlined,
-                                      color: AppColors.amberDeep,
-                                    ),
-                                    const SizedBox(width: 10),
-                                    Expanded(
-                                      child: Text(
-                                        _addressValid
-                                            ? _address
-                                            : 'اضغط لتحديد العنوان على الخريطة',
-                                        style: TextStyle(
-                                          fontSize: 14,
-                                          fontWeight: _addressValid
-                                              ? FontWeight.w600
-                                              : FontWeight.w500,
-                                          color: _addressValid
-                                              ? AppColors.ink
-                                              : AppColors.inkSoft,
+                              child: InkWell(
+                                onTap: _saving ? null : _pickAddress,
+                                borderRadius: BorderRadius.circular(12),
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 14,
+                                    vertical: 14,
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      const Icon(
+                                        Icons.location_on_outlined,
+                                        color: AppColors.amberDeep,
+                                      ),
+                                      const SizedBox(width: 10),
+                                      Expanded(
+                                        child: Text(
+                                          _addressValid
+                                              ? _address
+                                              : 'اضغط لتحديد العنوان على الخريطة',
+                                          style: TextStyle(
+                                            fontSize: 14,
+                                            fontWeight: _addressValid
+                                                ? FontWeight.w600
+                                                : FontWeight.w500,
+                                            color: _addressValid
+                                                ? AppColors.ink
+                                                : AppColors.inkSoft,
+                                          ),
                                         ),
                                       ),
-                                    ),
-                                    const Icon(
-                                      Icons.chevron_left,
-                                      color: AppColors.inkSoft,
-                                    ),
-                                  ],
+                                      const Icon(
+                                        Icons.chevron_left,
+                                        color: AppColors.inkSoft,
+                                      ),
+                                    ],
+                                  ),
                                 ),
                               ),
                             ),
-                          ),
+                          ],
                           const Spacer(),
                           SizedBox(
                             height: 48,

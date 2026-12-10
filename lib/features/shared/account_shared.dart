@@ -95,6 +95,143 @@ class AccountSectionLabel extends StatelessWidget {
   }
 }
 
+/// عنصر شبكة أقسام صفحة الحساب.
+class AccountHubItem {
+  const AccountHubItem({
+    required this.icon,
+    required this.title,
+    required this.onTap,
+    this.subtitle = '',
+  });
+
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final VoidCallback onTap;
+}
+
+/// شبكة أيقونات تفتح أقسام الحساب بدل عرضها كلها دفعة واحدة.
+class AccountHubGrid extends StatelessWidget {
+  const AccountHubGrid({super.key, required this.items});
+
+  final List<AccountHubItem> items;
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return GridView.builder(
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
+      itemCount: items.length,
+      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: 2,
+        mainAxisSpacing: 10,
+        crossAxisSpacing: 10,
+        childAspectRatio: 1.22,
+      ),
+      itemBuilder: (context, index) {
+        final item = items[index];
+        return Material(
+          color: isDark ? const Color(0xFF1E293B) : Colors.white,
+          elevation: 1,
+          shadowColor:
+              isDark ? Colors.black38 : AppColors.slate.withValues(alpha: 0.1),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+            side: BorderSide(
+              color: isDark ? const Color(0xFF334155) : AppColors.outline,
+            ),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: item.onTap,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(14, 16, 14, 14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Container(
+                    width: 42,
+                    height: 42,
+                    decoration: BoxDecoration(
+                      color:
+                          isDark ? const Color(0xFF0F172A) : AppColors.recessed,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Icon(
+                      item.icon,
+                      color: isDark ? AppColors.amber : AppColors.slate,
+                      size: 22,
+                    ),
+                  ),
+                  const Spacer(),
+                  Text(
+                    item.title,
+                    style: TextStyle(
+                      fontWeight: FontWeight.w800,
+                      fontSize: 15,
+                      color: isDark ? const Color(0xFFF1F5F9) : AppColors.ink,
+                    ),
+                  ),
+                  if (item.subtitle.trim().isNotEmpty) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      item.subtitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: isDark
+                            ? const Color(0xFF94A3B8)
+                            : AppColors.inkSoft,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// صفحة قسم داخل الحساب (بياناتي / عملي / …).
+class AccountSectionPage extends StatelessWidget {
+  const AccountSectionPage({
+    super.key,
+    required this.title,
+    required this.children,
+  });
+
+  final String title;
+  final List<Widget> children;
+
+  static Future<void> open(
+    BuildContext context, {
+    required String title,
+    required List<Widget> children,
+  }) {
+    return Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => AccountSectionPage(title: title, children: children),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: Text(title)),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
+        children: children,
+      ),
+    );
+  }
+}
+
 /// بطاقة حاوية للقوائم والإعدادات في صفحات الحساب.
 class AccountMenuCard extends StatelessWidget {
   const AccountMenuCard({super.key, required this.children});
@@ -128,13 +265,13 @@ class AccountTile extends StatelessWidget {
     required this.icon,
     required this.title,
     this.subtitle,
-    required this.onTap,
+    this.onTap,
   });
 
   final IconData icon;
   final String title;
   final String? subtitle;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -174,10 +311,12 @@ class AccountTile extends StatelessWidget {
                   color: isDark ? const Color(0xFF94A3B8) : AppColors.inkSoft,
                 ),
               ),
-        trailing: Icon(
-          Icons.chevron_left,
-          color: isDark ? const Color(0xFF64748B) : AppColors.inkSoft,
-        ),
+        trailing: onTap == null
+            ? null
+            : Icon(
+                Icons.chevron_left,
+                color: isDark ? const Color(0xFF64748B) : AppColors.inkSoft,
+              ),
       ),
     );
   }

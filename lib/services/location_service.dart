@@ -1,20 +1,78 @@
+import 'package:flutter/foundation.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:barrr/core/constants.dart';
 
-enum LocationOutcome { ok, servicesDisabled, denied, deniedForever, error }
+enum LocationOutcome {
+  ok,
+  servicesDisabled,
+  denied,
+  deniedForever,
+  insecureContext,
+  error,
+}
 
 class LocationResult {
-  const LocationResult({required this.latLng, required this.outcome});
+  const LocationResult({
+    required this.latLng,
+    required this.outcome,
+    this.detail = '',
+  });
 
   final LatLng latLng;
   final LocationOutcome outcome;
+  final String detail;
 }
 
 class LocationService {
+  static String messageFor(LocationOutcome outcome) {
+    return switch (outcome) {
+      LocationOutcome.ok => '',
+      LocationOutcome.servicesDisabled =>
+        'فعّل خدمة الموقع من إعدادات الجهاز ثم أعد المحاولة',
+      LocationOutcome.denied => 'اسمح للتطبيق بالوصول إلى موقعك',
+      LocationOutcome.deniedForever =>
+        'صلاحية الموقع مرفوضة — افتح إعدادات المتصفح/التطبيق واسمح بالموقع',
+      LocationOutcome.insecureContext =>
+        'المتصفح يمنع الموقع على هذا الرابط. افتح التطبيق عبر https أو localhost',
+      LocationOutcome.error =>
+        'تعذّر تحديد موقعك الحالي. تأكد من تفعيل GPS واسمح بالموقع ثم أعد المحاولة',
+    };
+  }
+
+  /// على الويب: الموقع يعمل فقط في سياق آمن (https أو localhost).
+  bool get isSecureContext {
+    if (!kIsWeb) return true;
+    try {
+      // ignore: avoid_web_libraries_in_flutter
+      return _webIsSecureContext();
+    } catch (_) {
+      return true;
+    }
+  }
+
+  bool _webIsSecureContext() {
+    // تُقيَّم فقط على الويب عبر Uri.base.
+    final host = Uri.base.host.toLowerCase();
+    final scheme = Uri.base.scheme.toLowerCase();
+    if (scheme == 'https') return true;
+    if (host == 'localhost' || host == '127.0.0.1' || host == '::1') {
+      return true;
+    }
+    // file:// أو http://IP محلي → المتصفح يحظر Geolocation.
+    return false;
+  }
+
   Future<LocationOutcome> checkPermissionOutcome() async {
-    final enabled = await Geolocator.isLocationServiceEnabled();
-    if (!enabled) return LocationOutcome.servicesDisabled;
+    if (kIsWeb && !isSecureContext) {
+      return LocationOutcome.insecureContext;
+    }
+    try {
+      final enabled = await Geolocator.isLocationServiceEnabled();
+      if (!enabled) return LocationOutcome.servicesDisabled;
+    } catch (_) {
+      // على الويب قد يفشل الفحص؛ نتابع.
+    }
     var permission = await Geolocator.checkPermission();
     if (permission == LocationPermission.denied) {
       permission = await Geolocator.requestPermission();
@@ -33,7 +91,17 @@ class LocationService {
     return (await checkPermissionOutcome()) == LocationOutcome.ok;
   }
 
-  Future<void> openAppSettings() => Geolocator.openAppSettings();
+  Future<void> openAppSettings() async {
+    try {
+      await Geolocator.openAppSettings();
+    } catch (_) {}
+  }
+
+  Future<void> openLocationSettings() async {
+    try {
+      await Geolocator.openLocationSettings();
+    } catch (_) {}
+  }
 
   Future<LatLng> currentOrDefault({LatLng? fallback}) async {
     final result = await currentWithStatus(fallback: fallback);
@@ -44,30 +112,120 @@ class LocationService {
     final def = fallback ??
         const LatLng(AppConstants.defaultLat, AppConstants.defaultLng);
     try {
-      final outcome = await checkPermissionOutcome()
-          .timeout(const Duration(seconds: 5), onTimeout: () => LocationOutcome.error);
+      if (kIsWeb && !isSecureContext) {
+        return LocationResult(
+          latLng: def,
+          outcome: LocationOutcome.insecureContext,
+        );
+      }
+
+      final outcome = await checkPermissionOutcome().timeout(
+        const Duration(seconds: 20),
+        onTimeout: () => LocationOutcome.error,
+      );
       if (outcome != LocationOutcome.ok) {
         return LocationResult(latLng: def, outcome: outcome);
       }
-      final p = await Geolocator.getCurrentPosition(
-        locationSettings:
-            const LocationSettings(accuracy: LocationAccuracy.high),
-      ).timeout(const Duration(seconds: 8));
+
+      final position = await _readPosition();
+      if (position == null) {
+        return LocationResult(latLng: def, outcome: LocationOutcome.error);
+      }
       return LocationResult(
-        latLng: LatLng(p.latitude, p.longitude),
+        latLng: LatLng(position.latitude, position.longitude),
         outcome: LocationOutcome.ok,
       );
-    } catch (_) {
-      return LocationResult(latLng: def, outcome: LocationOutcome.error);
+    } on PermissionDeniedException {
+      return LocationResult(latLng: def, outcome: LocationOutcome.denied);
+    } on LocationServiceDisabledException {
+      return LocationResult(
+        latLng: def,
+        outcome: LocationOutcome.servicesDisabled,
+      );
+    } catch (e) {
+      final text = e.toString().toLowerCase();
+      if (text.contains('denied')) {
+        return LocationResult(latLng: def, outcome: LocationOutcome.denied);
+      }
+      return LocationResult(
+        latLng: def,
+        outcome: LocationOutcome.error,
+        detail: e.toString(),
+      );
     }
+  }
+
+  LocationSettings _settings({
+    required LocationAccuracy accuracy,
+    Duration? timeLimit,
+    Duration maximumAge = Duration.zero,
+    int distanceFilter = 0,
+  }) {
+    if (kIsWeb) {
+      return WebSettings(
+        accuracy: accuracy,
+        timeLimit: timeLimit,
+        maximumAge: maximumAge,
+        distanceFilter: distanceFilter,
+      );
+    }
+    return LocationSettings(
+      accuracy: accuracy,
+      timeLimit: timeLimit,
+      distanceFilter: distanceFilter,
+    );
+  }
+
+  Future<Position?> _readPosition() async {
+    // آخر موقع معروف غير مدعوم على الويب.
+    if (!kIsWeb) {
+      try {
+        final last = await Geolocator.getLastKnownPosition();
+        if (last != null) {
+          final age = DateTime.now().difference(last.timestamp);
+          if (age <= const Duration(minutes: 2)) return last;
+        }
+      } catch (_) {}
+    }
+
+    // على الويب: اسمح بذاكرة مؤقتة قصيرة — أسرع وأكثر نجاحاً على الكمبيوتر/الموبايل.
+    try {
+      return await Geolocator.getCurrentPosition(
+        locationSettings: _settings(
+          accuracy: kIsWeb ? LocationAccuracy.low : LocationAccuracy.high,
+          timeLimit: Duration(seconds: kIsWeb ? 25 : 12),
+          maximumAge: kIsWeb ? const Duration(minutes: 2) : Duration.zero,
+        ),
+      );
+    } catch (_) {}
+
+    try {
+      return await Geolocator.getCurrentPosition(
+        locationSettings: _settings(
+          accuracy: LocationAccuracy.lowest,
+          timeLimit: const Duration(seconds: 20),
+          maximumAge: const Duration(minutes: 5),
+        ),
+      );
+    } catch (_) {}
+
+    if (!kIsWeb) {
+      try {
+        return await Geolocator.getLastKnownPosition();
+      } catch (_) {
+        return null;
+      }
+    }
+    return null;
   }
 
   /// بث موقع ميداني مُرشَّح بالمسافة لتقليل الأحداث وكتابات Firestore.
   Stream<Position> track() {
     return Geolocator.getPositionStream(
-      locationSettings: const LocationSettings(
-        accuracy: LocationAccuracy.high,
+      locationSettings: _settings(
+        accuracy: kIsWeb ? LocationAccuracy.medium : LocationAccuracy.high,
         distanceFilter: 80,
+        maximumAge: kIsWeb ? const Duration(seconds: 30) : Duration.zero,
       ),
     );
   }

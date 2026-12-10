@@ -87,8 +87,7 @@ class _WorkshopQuoteSheetState extends State<WorkshopQuoteSheet> {
     final parsed = double.tryParse(_price.text.replaceAll(',', '').trim());
     final amountError = AppConstants.serviceAmountError(parsed);
     if (amountError != null || parsed == null) {
-      setState(() => _error =
-          amountError ?? 'أدخل مبلغاً ينتهي بـ 000، والحد الأدنى 3000');
+      setState(() => _error = amountError ?? 'أدخل مبلغاً صحيحاً');
       return;
     }
     var days = 0;
@@ -664,8 +663,6 @@ class _WorkshopQuoteSheetState extends State<WorkshopQuoteSheet> {
                                       color: AppColors.amberDeep,
                                       fontWeight: FontWeight.w800,
                                     ),
-                                    helperText:
-                                        'الحد الأدنى 3,000 وينتهي بـ 000',
                                   ),
                                   onChanged: (_) => setState(() {}),
                                 ),

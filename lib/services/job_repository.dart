@@ -278,13 +278,21 @@ class JobRepository {
     return ref.id;
   }
 
-  /// يضع الطلب في `dispatching` ليوزّعه السيرفر. لا يقرأ ملفات المزودين.
+  /// يلمس طلباً عالقاً ليعيد المراقبة السيرفرية تشغيل التوزيع.
+  /// لا يقرأ ملفات المزودين من العميل.
   Future<void> dispatch(String jobId) async {
     final snap = await _jobs.doc(jobId).get();
     if (!snap.exists) return;
     final job = Job.fromDoc(snap);
     if (job.technicianId != null) return;
-    if (job.status == JobStatus.dispatching) return;
+    if (job.status == JobStatus.dispatching ||
+        job.status == JobStatus.noTechnician ||
+        job.status == JobStatus.offerPending) {
+      await _jobs.doc(jobId).set({
+        'dispatchPingAt': FieldValue.serverTimestamp(),
+      }, SetOptions(merge: true));
+      return;
+    }
     await maybeRedispatch(jobId, expirePending: false);
   }
 
@@ -1062,6 +1070,7 @@ class JobRepository {
   }
 
   /// ورشة قطع الغيار: تأكيد تجهيز/إرسال القطعة (الصورة اختيارية).
+  /// عند الإرسال تُخصم عمولة الورشة من محفظتها مرة واحدة.
   Future<void> markPartsShipped(
     String jobId, {
     String shippedPartImageUrl = '',
@@ -1069,9 +1078,68 @@ class JobRepository {
     final url = shippedPartImageUrl.trim();
     // إن بقي الطلب على quoted من CF القديمة، رقِّه أولاً.
     await promotePartsQuotedToEnRoute(jobId);
-    await _jobs.doc(jobId).update({
-      'status': JobStatus.inProgress.name,
-      if (url.isNotEmpty) 'shippedPartImageUrl': url,
+    final jobRef = _jobs.doc(jobId);
+    final entryRef = _db.collection(Cols.walletEntries).doc('commission_$jobId');
+    await _db.runTransaction((tx) async {
+      final jobSnap = await tx.get(jobRef);
+      if (!jobSnap.exists) {
+        throw StateError('الطلب غير موجود');
+      }
+      final job = Job.fromDoc(jobSnap);
+      if (!job.isPartsOrder) {
+        throw StateError('إرسال القطعة متاح لطلبات القطع فقط');
+      }
+      if (job.status == JobStatus.completed || job.status == JobStatus.rated) {
+        return;
+      }
+      final techId = job.technicianId;
+      if (techId == null || techId.isEmpty) {
+        throw StateError('لا توجد ورشة معيّنة');
+      }
+      final techRef = _db.collection(Cols.users).doc(techId);
+      final techSnap = await tx.get(techRef);
+      final entrySnap = await tx.get(entryRef);
+      final techData = techSnap.data() ?? const <String, dynamic>{};
+      final workshopPercent =
+          (techData['commissionPercent'] as num?)?.toDouble();
+      final jobRate = job.commissionRate;
+      final rate = (jobRate != null && jobRate > 0
+              ? jobRate
+              : workshopPercent != null && workshopPercent > 0
+                  ? workshopPercent / 100
+                  : AppConstants.commissionRate)
+          .clamp(0.0, 1.0);
+      final bill = job.billAmount > 0
+          ? job.billAmount
+          : (job.initialPrice ?? job.finalPrice ?? 0);
+      final commission = _money(bill * rate);
+      final updates = <String, dynamic>{
+        'status': JobStatus.inProgress.name,
+        if (url.isNotEmpty) 'shippedPartImageUrl': url,
+        'commissionAmount': commission,
+        'commissionRate': rate,
+        if (job.finalPrice == null && job.initialPrice != null)
+          'finalPrice': job.initialPrice,
+      };
+      if (!entrySnap.exists && commission > 0) {
+        final wallet =
+            (techData['walletBalance'] as num?)?.toDouble() ?? 0;
+        final next = _money(wallet - commission);
+        final now = FieldValue.serverTimestamp();
+        tx.set(entryRef, {
+          'userId': techId,
+          'type': 'commission',
+          'amount': commission,
+          'signedAmount': -commission,
+          'balanceAfter': next,
+          'jobId': jobId,
+          'note': 'عمولة إرسال القطعة',
+          'createdBy': techId,
+          'createdAt': now,
+        });
+        tx.update(techRef, {'walletBalance': next});
+      }
+      tx.update(jobRef, updates);
     });
   }
 
@@ -1090,41 +1158,44 @@ class JobRepository {
     });
   }
 
-  /// العميل يؤكد استلام القطعة، وتُخصم نسبة الورشة المسجّلة على حسابها.
+  /// العميل يؤكد استلام القطعة فقط (بدون لمس محفظة الورشة أو قفل الزيارة).
+  /// خصم العمولة يتم عند إرسال الورشة للقطعة.
   Future<void> customerConfirmPartsReceived(String jobId) async {
-    final jobRef = _jobs.doc(jobId);
-    await _db.runTransaction((tx) async {
-      final jobSnap = await tx.get(jobRef);
-      if (!jobSnap.exists) return;
-      final job = Job.fromDoc(jobSnap);
-      if (!job.isPartsOrder) {
-        throw StateError('تأكيد الاستلام متاح لطلبات القطع فقط');
-      }
-      if (job.status == JobStatus.completed || job.status == JobStatus.rated) {
-        return;
-      }
-      if (job.status != JobStatus.inProgress &&
-          job.status != JobStatus.arrived &&
-          job.status != JobStatus.finalQuote) {
-        throw StateError('الطلب ليس جاهزاً للاستلام بعد');
-      }
-      final techId = job.technicianId;
-      if (techId == null || techId.isEmpty) {
-        throw StateError('لا توجد ورشة معيّنة');
-      }
-      final amount = job.billAmount;
-      final rate = (job.commissionRate ?? AppConstants.commissionRate).clamp(0.0, 1.0);
-      final commission = _money(amount * rate);
-      tx.update(jobRef, {
-        'status': JobStatus.completed.name,
-        'receivedAmount': amount,
-        if (job.finalPrice == null && job.initialPrice != null)
-          'finalPrice': job.initialPrice,
-        'commissionAmount': commission,
-        'commissionRate': rate,
-        if (job.warranty.enabled)
-          'warranty.startsAt': Timestamp.fromDate(DateTime.now()),
-      });
+    final snap = await _jobs.doc(jobId).get();
+    if (!snap.exists) {
+      throw StateError('الطلب غير موجود');
+    }
+    final job = Job.fromDoc(snap);
+    if (!job.isPartsOrder) {
+      throw StateError('تأكيد الاستلام متاح لطلبات القطع فقط');
+    }
+    if (job.status == JobStatus.completed || job.status == JobStatus.rated) {
+      return;
+    }
+    if (job.status != JobStatus.inProgress &&
+        job.status != JobStatus.arrived &&
+        job.status != JobStatus.finalQuote) {
+      throw StateError('الطلب ليس جاهزاً للاستلام بعد');
+    }
+    if (job.technicianId == null || job.technicianId!.isEmpty) {
+      throw StateError('لا توجد ورشة معيّنة');
+    }
+    final amount = job.billAmount > 0
+        ? job.billAmount
+        : (job.initialPrice ?? job.finalPrice ?? 0);
+    // لا نرفع معدل العمولة هنا إن كان 0؛ القواعد تمنع العميل من زيادته فقط،
+    // والخصم الحقيقي يحدث عند إرسال الورشة.
+    final rate = (job.commissionRate ?? 0).clamp(0.0, 1.0);
+    final commission = _money(amount * rate);
+    await _jobs.doc(jobId).update({
+      'status': JobStatus.completed.name,
+      'receivedAmount': amount,
+      if (job.finalPrice == null && job.initialPrice != null)
+        'finalPrice': job.initialPrice,
+      'commissionAmount': commission,
+      'commissionRate': rate,
+      if (job.warranty.enabled)
+        'warranty.startsAt': Timestamp.fromDate(DateTime.now()),
     });
   }
 

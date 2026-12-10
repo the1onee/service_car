@@ -15,7 +15,7 @@ import 'package:barrr/models/vehicle_type.dart';
 import 'package:barrr/models/wallet_entry.dart';
 import 'package:barrr/models/wallet_top_up.dart';
 
-enum OnlineBlock { none, pending, rejected, lowBalance }
+enum OnlineBlock { none, pending, rejected, lowBalance, locationRequired }
 
 class OnlineResult {
   const OnlineResult.ok()
@@ -47,6 +47,7 @@ class UserRepository {
   final Stream<AppUser?> Function(String uid)? _watchOverride;
   FirebaseFirestore get _db => _injected ?? FirebaseFirestore.instance;
   final _userStreams = <String, Stream<AppUser?>>{};
+  final _loginTouched = <String>{};
   final _walletStreams = <String, Stream<List<WalletEntry>>>{};
   final _topUpStreams = <String, Stream<List<WalletTopUp>>>{};
 
@@ -71,6 +72,17 @@ class UserRepository {
 
   /// يُسقط بث الملف المخزّن ليُعاد الاشتراك بعد خطأ.
   void resetWatch(String uid) => _userStreams.remove(uid);
+
+  /// يسجّل آخر دخول مرة واحدة في كل جلسة حتى يظهر في لوحة التحكم.
+  Future<void> touchLastLogin(String uid) async {
+    if (uid.isEmpty || _loginTouched.contains(uid)) return;
+    _loginTouched.add(uid);
+    try {
+      await _userRef(uid).update({'lastLoginAt': FieldValue.serverTimestamp()});
+    } catch (_) {
+      _loginTouched.remove(uid);
+    }
+  }
 
   Future<AppUser?> get(String uid) async {
     final d = await _userRef(uid).get();
@@ -101,7 +113,11 @@ class UserRepository {
     await _db.collection(Cols.userTokens).doc(uid).delete();
   }
 
-  Future<OnlineResult> setOnline(String uid, bool online) async {
+  Future<OnlineResult> setOnline(
+    String uid,
+    bool online, {
+    GeoPoint? liveGeo,
+  }) async {
     final user = await get(uid);
     // الورش لا تُطفأ يدوياً — تبقى نشطة بعد التسجيل/الموافقة.
     if (user != null &&
@@ -137,7 +153,14 @@ class UserRepository {
         );
       }
     }
+    if (user.isTechnician && liveGeo == null && !user.hasFreshLiveGeo) {
+      return const OnlineResult.blocked(OnlineBlock.locationRequired);
+    }
     final patch = <String, dynamic>{'isOnline': true};
+    if (liveGeo != null) {
+      patch['geo'] = liveGeo;
+      patch['geoUpdatedAt'] = FieldValue.serverTimestamp();
+    }
     if (user.isWorkshop) {
       if (user.serviceIds.isEmpty) {
         patch['serviceIds'] = const ['parts'];
@@ -160,11 +183,18 @@ class UserRepository {
         }
       }
     } else {
+      final fieldIds = await _activeFieldServiceIds();
       if (user.serviceIds.isEmpty) {
-        patch['serviceIds'] = seedServices
-            .where((s) => s.id != 'oil' && s.id != 'parts')
-            .map((s) => s.id)
-            .toList();
+        patch['serviceIds'] = fieldIds.isNotEmpty
+            ? fieldIds
+            : seedServices
+                .where((s) => s.id != 'oil' && s.id != 'parts' && s.id != 'paint')
+                .map((s) => s.id)
+                .toList();
+      } else if (fieldIds.isNotEmpty &&
+          user.serviceIds.every((id) => !fieldIds.contains(id))) {
+        // ترقية من معرفات قديمة (technician/battery…) إلى كتالوج الأدمن الحالي.
+        patch['serviceIds'] = fieldIds;
       }
       if (user.vehicleTypeIds.isEmpty) {
         patch['vehicleTypeIds'] = seedVehicleTypes.map((t) => t.id).toList();
@@ -175,13 +205,17 @@ class UserRepository {
   }
 
   Future<void> setGeo(String uid, GeoPoint geo) {
-    return _userRef(uid).set({'geo': geo}, SetOptions(merge: true));
+    return _userRef(uid).set({
+      'geo': geo,
+      'geoUpdatedAt': FieldValue.serverTimestamp(),
+    }, SetOptions(merge: true));
   }
 
   Future<void> setAddressAndGeo(String uid, {required String address, required GeoPoint geo}) {
     return _userRef(uid).set({
       'address': address,
       'geo': geo,
+      'geoUpdatedAt': FieldValue.serverTimestamp(),
     }, SetOptions(merge: true));
   }
 
@@ -389,11 +423,17 @@ class UserRepository {
         }
       }
     } else {
+      final fieldIds = await _activeFieldServiceIds();
       if (user.serviceIds.isEmpty) {
-        patch['serviceIds'] = seedServices
-            .where((s) => s.id != 'oil' && s.id != 'parts')
-            .map((s) => s.id)
-            .toList();
+        patch['serviceIds'] = fieldIds.isNotEmpty
+            ? fieldIds
+            : seedServices
+                .where((s) => s.id != 'oil' && s.id != 'parts' && s.id != 'paint')
+                .map((s) => s.id)
+                .toList();
+      } else if (fieldIds.isNotEmpty &&
+          user.serviceIds.every((id) => !fieldIds.contains(id))) {
+        patch['serviceIds'] = fieldIds;
       }
       if (user.vehicleTypeIds.isEmpty) {
         patch['vehicleTypeIds'] = seedVehicleTypes.map((t) => t.id).toList();
@@ -403,60 +443,32 @@ class UserRepository {
     await _userRef(uid).set(patch, SetOptions(merge: true));
   }
 
-  Future<void> seedServicesIfNeeded() => syncMvpServices();
-
-  /// يزرع خدمات الإطلاق الناقصة، ويملأ حقول التعريف الفارغة للخدمات المعروفة دون استبدال إعدادات الأدمن.
-  Future<void> syncMvpServices() async {
-    final existing = await _db.collection(Cols.services).get();
-    final byId = {for (final d in existing.docs) d.id: d};
-    final batch = _db.batch();
-    var writes = 0;
-
-    for (final s in seedServices) {
-      final doc = byId[s.id];
-      if (doc == null) {
-        batch.set(_db.collection(Cols.services).doc(s.id), s.toMap());
-        writes++;
-        continue;
+  /// خدمات ميدانية نشطة من كتالوج Firestore (ليست زيوت/قطع/دهان).
+  Future<List<String>> _activeFieldServiceIds() async {
+    try {
+      final snap = await _db
+          .collection(Cols.services)
+          .where('active', isEqualTo: true)
+          .limit(100)
+          .get();
+      final ids = <String>[];
+      for (final doc in snap.docs) {
+        final data = doc.data();
+        final kind = (data['providerKind'] as String? ?? '').trim();
+        final id = doc.id;
+        if (id == 'oil' || id == 'parts' || id == 'paint') continue;
+        if (kind == 'parts_shop' ||
+            kind == 'oilWorkshop' ||
+            kind == 'paint_shop' ||
+            kind == 'paintShop') {
+          continue;
+        }
+        ids.add(id);
       }
-      if (s.descriptionAr.isEmpty && s.highlightsAr.isEmpty) continue;
-      final data = doc.data();
-      final currentDesc = (data['descriptionAr'] as String?)?.trim() ?? '';
-      final currentHighlights = data['highlightsAr'];
-      final hasHighlights =
-          currentHighlights is List && currentHighlights.isNotEmpty;
-      final patch = <String, dynamic>{};
-      if (currentDesc.isEmpty && s.descriptionAr.isNotEmpty) {
-        patch['descriptionAr'] = s.descriptionAr;
-      }
-      if (!hasHighlights && s.highlightsAr.isNotEmpty) {
-        patch['highlightsAr'] = s.highlightsAr;
-      }
-      if (data['providerKind'] == null &&
-          s.providerKind != ServiceProviderKind.mobile) {
-        patch['providerKind'] = s.providerKind.firestoreValue;
-      } else if (data['providerKind'] == null) {
-        patch['providerKind'] = s.providerKind.firestoreValue;
-      }
-      if (patch.isEmpty) continue;
-      batch.set(_db.collection(Cols.services).doc(s.id), patch, SetOptions(merge: true));
-      writes++;
+      return ids;
+    } catch (_) {
+      return const [];
     }
-    if (writes == 0) return;
-    await batch.commit();
-  }
-
-  Future<void> syncSeedVehicleTypes() async {
-    final existing = await _db.collection(Cols.vehicleTypes).get();
-    final existingIds = existing.docs.map((d) => d.id).toSet();
-    final missing =
-        seedVehicleTypes.where((t) => !existingIds.contains(t.id)).toList();
-    if (missing.isEmpty) return;
-    final batch = _db.batch();
-    for (final t in missing) {
-      batch.set(_db.collection(Cols.vehicleTypes).doc(t.id), t.toMap());
-    }
-    await batch.commit();
   }
 
   /// ستريم جديد في كل استدعاء — الستريمات بعد `.map` أحادية الاستماع
@@ -530,6 +542,7 @@ Future<void> saveCachedProfile(AppUser user) async {
   map['geo'] = geo == null
       ? null
       : <String, double>{'lat': geo.latitude, 'lng': geo.longitude};
+  map['geoUpdatedAt'] = user.geoUpdatedAt?.millisecondsSinceEpoch;
   await prefs.setString(_cachedProfileKey, jsonEncode(map));
 }
 

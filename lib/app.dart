@@ -28,18 +28,18 @@ class FanniApp extends StatelessWidget {
   final _location = LocationService();
   final _settings = SettingsRepository();
   final _messengerKey = GlobalKey<ScaffoldMessengerState>();
+  late final _dispatch = DispatchService(_jobs);
+  late final _fcm = FcmService(_users, messengerKey: _messengerKey);
 
   @override
   Widget build(BuildContext context) {
-    final dispatch = DispatchService(_jobs);
-    final fcm = FcmService(_users, messengerKey: _messengerKey);
     return AppScope(
       auth: _auth,
       users: _users,
       jobs: _jobs,
-      dispatch: dispatch,
+      dispatch: _dispatch,
       location: _location,
-      fcm: fcm,
+      fcm: _fcm,
       settings: _settings,
       child: ValueListenableBuilder<ThemeMode>(
         valueListenable: AppTheme.themeModeNotifier,

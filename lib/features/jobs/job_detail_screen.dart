@@ -5,6 +5,8 @@ import 'package:barrr/core/cloudinary_config.dart';
 import 'package:barrr/core/strings.dart';
 import 'package:barrr/core/theme.dart';
 import 'package:barrr/core/user_error.dart';
+import 'package:barrr/features/customer/job_status_panel.dart';
+import 'package:barrr/features/customer/parts_job_details.dart';
 import 'package:barrr/features/customer/parts_offers_section.dart';
 import 'package:barrr/features/customer/quote_compare_list.dart';
 import 'package:barrr/features/customer/wash_job_details.dart';
@@ -20,12 +22,69 @@ import 'package:barrr/models/app_user.dart';
 import 'package:barrr/models/job.dart';
 import 'package:barrr/services/cloudinary_upload.dart';
 
+bool _isCustomerProfile(AppUser profile) =>
+    !profile.isTechnician &&
+    !profile.isWorkshop &&
+    !profile.isOilWorkshop &&
+    !profile.isPaintShop &&
+    !profile.isAdmin;
+
 void openJobDetail(BuildContext context, Job job, AppUser profile) {
+  if (_isCustomerProfile(profile) && jobIsOpen(job)) {
+    Navigator.of(context).push(
+      softPageRoute<void>(
+        builder: (_) => _LiveCustomerJobPage(job: job, profile: profile),
+      ),
+    );
+    return;
+  }
   Navigator.of(context).push(
     softPageRoute<void>(
       builder: (_) => JobDetailScreen(job: job, profile: profile),
     ),
   );
+}
+
+/// تفاصيل الطلب الجاري للعميل بنفس لوحة المتابعة الكاملة.
+class _LiveCustomerJobPage extends StatelessWidget {
+  const _LiveCustomerJobPage({required this.job, required this.profile});
+
+  final Job job;
+  final AppUser profile;
+
+  @override
+  Widget build(BuildContext context) {
+    return StreamBuilder<Job?>(
+      stream: AppScope.of(context).jobs.watchJob(job.id),
+      builder: (context, snap) {
+        final live = snap.data ?? job;
+        if (!jobIsOpen(live)) {
+          return JobDetailScreen(job: live, profile: profile);
+        }
+        return Scaffold(
+          backgroundColor: AppColors.canvas,
+          appBar: AppBar(
+            title: Text(
+              live.isPartsOrder
+                  ? (live.partName.isNotEmpty
+                      ? live.partName
+                      : (live.serviceTitle ?? 'طلب قطع'))
+                  : live.isOilOrder
+                      ? live.oilDisplayTitle
+                      : live.isWashOrder
+                          ? live.washDisplayTitle
+                          : (live.serviceTitle ?? 'تفاصيل الطلب'),
+            ),
+          ),
+          body: CustomerJobPanel(
+            job: live,
+            me: profile,
+            fullscreen: true,
+          ),
+        );
+      },
+    );
+  }
 }
 
 class JobDetailScreen extends StatelessWidget {
@@ -151,7 +210,11 @@ class _BodyState extends State<_Body> {
                             ? job.washDisplayTitle
                             : oil
                                 ? job.oilDisplayTitle
-                                : (job.serviceTitle ?? 'طلب خدمة'),
+                                : parts
+                                    ? (job.partName.isNotEmpty
+                                        ? job.partName
+                                        : (job.serviceTitle ?? 'قطع غيار'))
+                                    : (job.serviceTitle ?? 'طلب خدمة'),
                         style: const TextStyle(
                             fontWeight: FontWeight.w700, fontSize: 18),
                       ),
@@ -206,6 +269,9 @@ class _BodyState extends State<_Body> {
               job,
               showPhone: customer && job.customerPhone.trim().isNotEmpty,
             ),
+          ] else if (parts) ...[
+            const SizedBox(height: 12),
+            PartsJobDetailsCard.fromJob(job),
           ],
           if (!customer && job.locationRevealed) ...[
             const SizedBox(height: 12),

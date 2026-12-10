@@ -1,20 +1,23 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:geolocator/geolocator.dart';
+import 'package:barrr/core/constants.dart';
 
-/// يحدّ من كتابات `setGeo` إلى Firestore (وقت + مسافة).
+/// يحدّ من كتابات `setGeo` إلى Firestore (وقت + مسافة + نبضة).
 class GeoWriteThrottle {
   GeoWriteThrottle({
     this.minInterval = const Duration(seconds: 30),
     this.minDistanceMeters = 40,
+    this.heartbeatInterval = AppConstants.geoHeartbeatInterval,
   });
 
   final Duration minInterval;
   final double minDistanceMeters;
+  final Duration heartbeatInterval;
 
   DateTime? _lastWriteAt;
   GeoPoint? _lastWritten;
 
-  /// أول كتابة أو تجاوز الحد الزمني والمسافة.
+  /// أول كتابة، أو تحرك كافٍ، أو نبضة دورية حتى مع الثبات.
   bool shouldWrite(GeoPoint next, {bool force = false}) {
     if (force) {
       _remember(next);
@@ -27,6 +30,10 @@ class GeoWriteThrottle {
       return true;
     }
     final elapsed = DateTime.now().difference(at);
+    if (elapsed >= heartbeatInterval) {
+      _remember(next);
+      return true;
+    }
     if (elapsed < minInterval) return false;
     final meters = Geolocator.distanceBetween(
       last.latitude,

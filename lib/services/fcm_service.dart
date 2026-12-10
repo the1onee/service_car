@@ -5,6 +5,7 @@ import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:barrr/core/app_snackbar.dart';
+import 'package:barrr/core/app_sound.dart';
 import 'package:barrr/firebase_options.dart';
 import 'package:barrr/services/user_repository.dart';
 
@@ -104,6 +105,14 @@ class FcmService {
       if (body != null && body.isNotEmpty) body,
     ].join('\n');
     if (text.isEmpty) return;
+
+    // إشعار المزوّد عند قبول العميل لعرضه.
+    if (title == 'العميل وافق') {
+      unawaited(AppSoundService.playAcceptClient());
+      if (jobId != null && jobId.isNotEmpty) {
+        focusJobId.value = jobId;
+      }
+    }
 
     final messenger = messengerKey?.currentState;
     if (messenger == null) return;

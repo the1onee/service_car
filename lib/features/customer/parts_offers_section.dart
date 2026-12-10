@@ -223,7 +223,7 @@ class _OfferCard extends StatelessWidget {
               child: FilledButton(
                 onPressed: onAccept,
                 style: FilledButton.styleFrom(
-                  backgroundColor: isAgency ? Colors.black : _surfaceHigh,
+                  backgroundColor: isAgency ? AppColors.slate : _surfaceHigh,
                   foregroundColor: isAgency ? Colors.white : AppColors.ink,
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(12),
@@ -233,6 +233,7 @@ class _OfferCard extends StatelessWidget {
                   'قبول',
                   style: textTheme.labelLarge?.copyWith(
                     fontWeight: FontWeight.w700,
+                    color: isAgency ? Colors.white : AppColors.ink,
                   ),
                 ),
               ),

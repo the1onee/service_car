@@ -1,10 +1,11 @@
+import 'dart:async';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:barrr/core/app_scope.dart';
 import 'package:barrr/core/app_snackbar.dart';
-import 'package:barrr/core/strings.dart';
 import 'package:barrr/core/theme.dart';
 import 'package:barrr/core/user_error.dart';
 import 'package:barrr/data/service_catalog.dart';
@@ -221,18 +222,10 @@ class _WashRequestFormState extends State<WashRequestForm> {
         washPackageId: _package.id,
         washPackageName: _package.nameAr,
       );
-      var dispatchFailed = false;
-      try {
-        await scope.dispatch
-            .dispatch(jobId)
-            .timeout(const Duration(seconds: 12));
-      } catch (_) {
-        dispatchFailed = true;
-      }
+      unawaited(
+        scope.dispatch.dispatch(jobId).timeout(const Duration(seconds: 12)),
+      );
       if (!mounted) return;
-      if (dispatchFailed) {
-        AppSnackBar.showInfo(context, AppStrings.jobCreatedDispatchFailed);
-      }
       widget.onSubmitted();
     } catch (e) {
       if (!mounted) return;

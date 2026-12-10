@@ -476,17 +476,23 @@ service cloud.firestore {
         return finalOk && receivedOk && respectsPriceUpperCap();
       }
 
-      // الفني/الورشة المعيّنة: تقدّم الحالة والإكمال — بلا تغيير customerId/commissionRate.
+      // الفني/الورشة المعيّنة: تقدّم الحالة والإكمال — بلا تغيير customerId.
+      // يُسمح بتعيين/رفع commissionRate عند خصم عمولة إرسال القطعة (لا تخفيض).
       function assignedTechJobUpdate() {
         return isTech()
           && !jobDiffKeys().hasAny([
-            'customerId', 'serviceId', 'commissionRate', 'useWallet', 'walletReserve'
+            'customerId', 'serviceId', 'useWallet', 'walletReserve'
           ])
+          && (!jobDiffKeys().hasAny(['commissionRate'])
+            || (request.resource.data.commissionRate is number
+              && request.resource.data.commissionRate
+                >= resource.data.get('commissionRate', 0)))
           && respectsPriceReductionCap()
           && commissionAmountOk()
           && keepsRating('customerToTech')
           && jobDiffKeys().hasOnly([
             'status', 'finalPrice', 'warranty', 'receivedAmount', 'commissionAmount',
+            'commissionRate',
             'exactLocation', 'technicianId', 'technicianName', 'lastAssignedTechnicianId',
             'cancelledBy', 'cancelReason', 'walletApplied', 'changeAmount', 'ratings',
             'deliveryType', 'vendorNote', 'partCondition', 'initialPrice',
@@ -714,6 +720,7 @@ service cloud.firestore {
             || id.matches('change_.+')))
         || isOwner(resource.data.userId)
       ));
+      // عمولة الإكمال أو إرسال قطعة الغيار (inProgress) — المزوّد فقط.
       allow create: if isOwner(request.resource.data.userId)
         && request.resource.data.type == 'commission'
         && request.resource.data.jobId is string
@@ -722,7 +729,7 @@ service cloud.firestore {
         && request.resource.data.amount >= 0
         && request.resource.data.signedAmount == (0 - request.resource.data.amount)
         && getAfter(/databases/$(database)/documents/jobs/$(request.resource.data.jobId)).data.technicianId == request.auth.uid
-        && getAfter(/databases/$(database)/documents/jobs/$(request.resource.data.jobId)).data.status == 'completed'
+        && getAfter(/databases/$(database)/documents/jobs/$(request.resource.data.jobId)).data.status in ['completed', 'inProgress']
         && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.walletBalance
             == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.walletBalance
               + request.resource.data.signedAmount;

@@ -280,19 +280,11 @@ class _CustomerHomeState extends State<CustomerHome> {
         isEmergency: service.isEmergency,
         commissionRate: service.commissionRate,
       );
-      // توزيع بمهلة قصيرة حتى لا تُبتلع الأخطاء وتبقى الواجهة معلّقة.
-      var dispatchFailed = false;
-      try {
-        await scope.dispatch
-            .dispatch(jobId)
-            .timeout(const Duration(seconds: 12));
-      } catch (_) {
-        dispatchFailed = true;
-      }
+      // الطلب يُنشأ بحالة dispatching؛ لا نعرض فشل مطابقة بعد إنشاء ناجح.
+      unawaited(
+        scope.dispatch.dispatch(jobId).timeout(const Duration(seconds: 12)),
+      );
       if (!mounted) return;
-      if (dispatchFailed) {
-        AppSnackBar.showInfo(context, AppStrings.jobCreatedDispatchFailed);
-      }
       setState(() {
         _submitting = false;
         _composing = false;

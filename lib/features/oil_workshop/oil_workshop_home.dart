@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:barrr/core/app_scope.dart';
+import 'package:barrr/core/app_snackbar.dart';
+import 'package:barrr/core/app_sound.dart';
 import 'package:barrr/core/constants.dart';
 import 'package:barrr/core/strings.dart';
 import 'package:barrr/core/theme.dart';
@@ -23,6 +25,7 @@ import 'package:barrr/models/job.dart';
 import 'package:barrr/models/job_offer.dart';
 import 'package:barrr/services/fcm_service.dart';
 import 'package:barrr/services/geo_write_throttle.dart';
+import 'package:barrr/services/location_service.dart';
 
 part 'oil_workshop_account.part.dart';
 
@@ -42,19 +45,29 @@ class _OilWorkshopHomeState extends State<OilWorkshopHome>
     with WidgetsBindingObserver {
   StreamSubscription? _posSub;
   StreamSubscription<List<JobOffer>>? _offersSub;
+  StreamSubscription? _acceptedJobsSub;
+  Timer? _geoHeartbeat;
   late final ValueNotifier<LatLng> _meNotifier;
   List<JobOffer> _liveOffers = const [];
   final Set<String> _closedOffers = {};
+  final _knownAcceptedIds = <String>{};
+  var _acceptedWatchPrimed = false;
   CityZone? _zone;
   var _booted = false;
   var _tab = 0;
   var _showOfferQueue = false;
+  var _haveLiveGeo = false;
   final _geoThrottle = GeoWriteThrottle();
   VoidCallback? _fcmFocusListener;
   FcmService? _fcm;
   Stream<AppUser?>? _userStream;
   Stream<Job?>? _activeJobStream;
   Stream<List<Job>>? _recentJobsStream;
+
+  static bool _withinOneDay(DateTime? at) {
+    if (at == null) return true;
+    return DateTime.now().difference(at) < const Duration(days: 1);
+  }
 
   @override
   void initState() {
@@ -70,7 +83,7 @@ class _OilWorkshopHomeState extends State<OilWorkshopHome>
     if (!_booted) return;
     switch (state) {
       case AppLifecycleState.resumed:
-        _startTracking();
+        unawaited(_resumeTracking());
       case AppLifecycleState.inactive:
       case AppLifecycleState.paused:
       case AppLifecycleState.hidden:
@@ -113,6 +126,48 @@ class _OilWorkshopHomeState extends State<OilWorkshopHome>
       scope.fcm.focusJobId.value = null;
     };
     scope.fcm.focusJobId.addListener(_fcmFocusListener!);
+    _acceptedJobsSub =
+        scope.jobs.watchRecentForTechnician(widget.profile.id).listen(
+      (jobs) {
+        if (!mounted) return;
+        final acceptedIds = jobs
+            .where(
+              (j) =>
+                  j.technicianId == widget.profile.id &&
+                  _withinOneDay(j.createdAt) &&
+                  (j.status == JobStatus.quoted ||
+                      j.status == JobStatus.enRoute ||
+                      j.status == JobStatus.arrived ||
+                      j.status == JobStatus.inProgress ||
+                      j.status == JobStatus.finalQuote ||
+                      j.status == JobStatus.providerQueued),
+            )
+            .map((j) => j.id)
+            .toSet();
+        if (!_acceptedWatchPrimed) {
+          _knownAcceptedIds
+            ..clear()
+            ..addAll(acceptedIds);
+          _acceptedWatchPrimed = true;
+          return;
+        }
+        final newly = acceptedIds.difference(_knownAcceptedIds);
+        _knownAcceptedIds
+          ..clear()
+          ..addAll(acceptedIds);
+        if (newly.isEmpty) return;
+        unawaited(AppSoundService.playAcceptClient());
+        setState(() {
+          _tab = 0;
+          _showOfferQueue = false;
+        });
+        AppSnackBar.showSuccess(
+          context,
+          'العميل قبل عرضك — راجع الطلب النشط',
+        );
+      },
+      onError: (_) {},
+    );
     _boot();
   }
 
@@ -127,10 +182,11 @@ class _OilWorkshopHomeState extends State<OilWorkshopHome>
     final fallback = zone != null
         ? LatLng(zone.centerLat, zone.centerLng)
         : const LatLng(AppConstants.defaultLat, AppConstants.defaultLng);
-    final me = await scope.location.currentOrDefault(fallback: fallback);
-    _meNotifier.value = me;
+    final located = await scope.location.currentWithStatus(fallback: fallback);
+    _meNotifier.value = located.latLng;
+    _haveLiveGeo = located.outcome == LocationOutcome.ok;
     _zone = zone;
-    _startTracking();
+    _startTracking(writeInitialGeo: _haveLiveGeo);
     unawaited(scope.users.ensureProviderReady(widget.profile.id));
     unawaited(scope.jobs.normalizeProviderQueue(widget.profile.id));
     unawaited(
@@ -139,16 +195,41 @@ class _OilWorkshopHomeState extends State<OilWorkshopHome>
     if (mounted) setState(() {});
   }
 
-  void _startTracking() {
+  Future<void> _resumeTracking() async {
+    final scope = AppScope.of(context);
+    final located = await scope.location.currentWithStatus(
+      fallback: _meNotifier.value,
+    );
+    if (!mounted) return;
+    if (located.outcome == LocationOutcome.ok) {
+      _meNotifier.value = located.latLng;
+      _haveLiveGeo = true;
+      _startTracking(writeInitialGeo: true);
+      return;
+    }
+    _startTracking();
+  }
+
+  void _startTracking({bool writeInitialGeo = false}) {
     _posSub?.cancel();
+    _geoHeartbeat?.cancel();
     final scope = AppScope.of(context);
     _posSub = scope.location.track().listen((p) {
       final next = LatLng(p.latitude, p.longitude);
       _meNotifier.value = next;
+      _haveLiveGeo = true;
       final geo = GeoPoint(p.latitude, p.longitude);
       if (!_geoThrottle.shouldWrite(geo)) return;
       scope.users.setGeo(widget.profile.id, geo);
     });
+    _geoHeartbeat = Timer.periodic(AppConstants.geoHeartbeatInterval, (_) {
+      if (!_haveLiveGeo) return;
+      final me = _meNotifier.value;
+      final geo = GeoPoint(me.latitude, me.longitude);
+      if (!_geoThrottle.shouldWrite(geo, force: true)) return;
+      scope.users.setGeo(widget.profile.id, geo);
+    });
+    if (!writeInitialGeo) return;
     final me = _meNotifier.value;
     final geo = GeoPoint(me.latitude, me.longitude);
     if (_geoThrottle.shouldWrite(geo, force: true)) {
@@ -159,6 +240,8 @@ class _OilWorkshopHomeState extends State<OilWorkshopHome>
   void _stopTracking() {
     _posSub?.cancel();
     _posSub = null;
+    _geoHeartbeat?.cancel();
+    _geoHeartbeat = null;
   }
 
   @override
@@ -169,6 +252,7 @@ class _OilWorkshopHomeState extends State<OilWorkshopHome>
     }
     _stopTracking();
     _offersSub?.cancel();
+    _acceptedJobsSub?.cancel();
     _meNotifier.dispose();
     super.dispose();
   }

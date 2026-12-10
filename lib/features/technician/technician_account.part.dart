@@ -22,8 +22,8 @@ class _AccountPage extends StatelessWidget {
       city: city,
       isActive: isActive,
       caption: 'حسابي',
-      roleBadge: 'فني',
-      addressPickerTitle: 'تحديد عنوانك',
+      roleBadge: me.isPaintShop ? 'ورشة دهان' : 'فني',
+      allowManualAddress: !me.usesLiveLocation,
       onOpenOrders: onOpenOrders,
       onOpenWallet: onOpenWallet,
       midMenuTiles: [
