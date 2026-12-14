@@ -24,7 +24,6 @@ dependencies:
   shared_preferences: ^2.5.3
   cached_network_image: ^3.4.1
   flutter_svg: ^2.0.10
-  google_fonts: ^6.2.1
   just_audio: ^0.9.34
   google_sign_in: ^7.2.0
   sign_in_with_apple: ^7.0.1
@@ -66,9 +65,9 @@ flutter:
       fonts:
         - asset: assets/fonts/NotoSansArabic-Regular.ttf
           weight: 400
-        - asset: assets/fonts/NotoSansArabic-Regular.ttf
+        - asset: assets/fonts/NotoSansArabic-Medium.ttf
           weight: 500
-        - asset: assets/fonts/NotoSansArabic-Bold.ttf
+        - asset: assets/fonts/NotoSansArabic-SemiBold.ttf
           weight: 600
         - asset: assets/fonts/NotoSansArabic-Bold.ttf
           weight: 700

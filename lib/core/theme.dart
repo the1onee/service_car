@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:google_fonts/google_fonts.dart';
 
 /// لوحة «Industrial Field Utility»: سليت صناعي، كهرماني للطوارئ، زمردي للحالات الموثقة.
 class AppColors {
@@ -69,10 +68,9 @@ class AppTheme {
     Color? color,
     double? height,
   }) {
-    return GoogleFonts.notoSansArabic(
-      textStyle: const TextStyle(
-        fontFamilyFallback: [fontFamily, 'sans-serif'],
-      ),
+    return TextStyle(
+      fontFamily: fontFamily,
+      fontFamilyFallback: const ['sans-serif'],
       fontSize: fontSize,
       fontWeight: fontWeight,
       color: color,
@@ -143,10 +141,9 @@ class AppTheme {
       scrim: AppColors.slate,
     );
 
-    final base = GoogleFonts.notoSansArabicTextTheme(
-      ThemeData(brightness: Brightness.light).textTheme,
-    ).apply(
-      fontFamilyFallback: const [fontFamily, 'sans-serif'],
+    final base = ThemeData(brightness: Brightness.light).textTheme.apply(
+      fontFamily: fontFamily,
+      fontFamilyFallback: const ['sans-serif'],
       displayColor: AppColors.ink,
       bodyColor: AppColors.ink,
     );
@@ -390,10 +387,9 @@ class AppTheme {
       scrim: Colors.black,
     );
 
-    final base = GoogleFonts.notoSansArabicTextTheme(
-      ThemeData(brightness: Brightness.dark).textTheme,
-    ).apply(
-      fontFamilyFallback: const [fontFamily, 'sans-serif'],
+    final base = ThemeData(brightness: Brightness.dark).textTheme.apply(
+      fontFamily: fontFamily,
+      fontFamilyFallback: const ['sans-serif'],
       displayColor: _darkInk,
       bodyColor: _darkInk,
     );
