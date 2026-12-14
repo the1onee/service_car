@@ -3,6 +3,7 @@ import 'package:barrr/core/app_scope.dart';
 import 'package:barrr/core/app_sound.dart';
 import 'package:barrr/core/app_svg_icons.dart';
 import 'package:barrr/core/theme.dart';
+import 'package:barrr/features/customer/customer_search_wait.dart';
 import 'package:barrr/features/shared/field_ui.dart';
 import 'package:barrr/models/job.dart';
 import 'package:barrr/models/job_offer.dart';
@@ -18,6 +19,7 @@ class PartsOffersSection extends StatelessWidget {
 
   final Job job;
   final VoidCallback? onAccepted;
+
   /// إن null: يُفعَّل الاختيار تلقائياً عند حالة comparing.
   final bool? selectable;
 
@@ -25,14 +27,17 @@ class PartsOffersSection extends StatelessWidget {
 
   bool get _canSelect =>
       selectable ??
-      (job.status == JobStatus.comparing || job.status == JobStatus.offerPending);
+      (job.status == JobStatus.comparing ||
+          job.status == JobStatus.offerPending);
 
   @override
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
     return StreamBuilder<List<JobOffer>>(
+      key: ValueKey(job.id),
       stream: AppScope.of(context).jobs.watchJobQuotes(job.id),
       builder: (context, snap) {
+        if (snap.hasError) return const Text('تعذّر تحميل العروض.');
         final quotes = (snap.data ?? const <JobOffer>[])
             .where(
               (q) =>
@@ -54,9 +59,6 @@ class PartsOffersSection extends StatelessWidget {
           }
         }
 
-        final waiting = job.status == JobStatus.dispatching ||
-            job.status == JobStatus.offerPending;
-
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -74,9 +76,7 @@ class PartsOffersSection extends StatelessWidget {
                   ),
                 ),
                 Text(
-                  quotes.isEmpty
-                      ? (waiting ? 'جارٍ الجمع…' : 'لا عروض')
-                      : '${quotes.length} عرض',
+                  '${quotes.length} عرض',
                   style: textTheme.labelSmall?.copyWith(
                     color: AppColors.inkSoft,
                   ),
@@ -84,12 +84,8 @@ class PartsOffersSection extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 12),
-            if (quotes.isEmpty && waiting) ...[
-              const LinearProgressIndicator(minHeight: 3),
-              const SizedBox(height: 12),
-              Text('بانتظار العروض', style: textTheme.bodyMedium),
-            ] else if (quotes.isEmpty)
-              Text('بانتظار العروض', style: textTheme.bodyMedium)
+            if (quotes.isEmpty)
+              WaitingOffersHint(job: job, showProgress: true)
             else
               for (final q in quotes)
                 Padding(

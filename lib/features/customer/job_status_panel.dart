@@ -6,6 +6,7 @@ import 'package:barrr/core/app_snackbar.dart';
 import 'package:barrr/core/strings.dart';
 import 'package:barrr/core/theme.dart';
 import 'package:barrr/core/user_error.dart';
+import 'package:barrr/features/customer/customer_search_wait.dart';
 import 'package:barrr/features/customer/parts_job_details.dart';
 import 'package:barrr/features/customer/parts_offers_section.dart';
 import 'package:barrr/features/customer/quote_compare_list.dart';
@@ -86,12 +87,12 @@ class _CustomerJobPanelState extends State<CustomerJobPanel> {
   bool get _isFullscreenWaiting =>
       widget.fullscreen &&
       (job.status == JobStatus.noTechnician ||
-          job.status == JobStatus.dispatching);
+          (job.isPartsOrder && job.status == JobStatus.dispatching));
 
   @override
   Widget build(BuildContext context) {
     if (_isFullscreenWaiting) {
-      return _buildFullscreenWaiting(context);
+      return CustomerSearchDeadline(job: job, builder: _buildFullscreenWaiting);
     }
 
     final fullscreen = widget.fullscreen;
@@ -110,8 +111,13 @@ class _CustomerJobPanelState extends State<CustomerJobPanel> {
               ),
             ),
           ),
-        Text(_title(job.status),
-            style: Theme.of(context).textTheme.titleLarge),
+        CustomerSearchDeadline(
+          job: job,
+          builder: (context, overDeadline) => Text(
+            _title(job.status, overDeadline: overDeadline),
+            style: Theme.of(context).textTheme.titleLarge,
+          ),
+        ),
         const SizedBox(height: 4),
         Text(
           _serviceLabel,
@@ -183,9 +189,10 @@ class _CustomerJobPanelState extends State<CustomerJobPanel> {
     );
   }
 
-  Widget _buildFullscreenWaiting(BuildContext context) {
+  Widget _buildFullscreenWaiting(BuildContext context, bool overDeadline) {
     final jobs = AppScope.of(context).jobs;
     final searching = job.status == JobStatus.dispatching;
+    final activelySearching = searching && !overDeadline;
     final car = job.carSummary.trim();
     final part = job.partName.trim();
     final specialty = job.specialtyAr.trim();
@@ -209,7 +216,7 @@ class _CustomerJobPanelState extends State<CustomerJobPanel> {
                       borderRadius: BorderRadius.circular(14),
                     ),
                     child: Icon(
-                      searching
+                      activelySearching
                           ? Icons.radar_rounded
                           : Icons.hourglass_top_rounded,
                       color: AppColors.amberDeep,
@@ -221,7 +228,7 @@ class _CustomerJobPanelState extends State<CustomerJobPanel> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          _title(job.status),
+                          _title(job.status, overDeadline: overDeadline),
                           style: const TextStyle(
                             fontSize: 18,
                             fontWeight: FontWeight.w800,
@@ -280,7 +287,7 @@ class _CustomerJobPanelState extends State<CustomerJobPanel> {
                               ),
                             ),
                             child: Icon(
-                              searching
+                              activelySearching
                                   ? Icons.search_rounded
                                   : Icons.storefront_outlined,
                               size: 40,
@@ -289,9 +296,11 @@ class _CustomerJobPanelState extends State<CustomerJobPanel> {
                           ),
                           const SizedBox(height: 18),
                           Text(
-                            searching
-                                ? 'نبحث عن ورش مناسبة لطلبك'
-                                : 'لا يوجد مزوّد متاح الآن',
+                            activelySearching
+                                ? providerSearchTitle(job)
+                                : searching
+                                    ? 'لم يصل عرض بعد'
+                                    : 'لا يوجد مزوّد متاح الآن',
                             textAlign: TextAlign.center,
                             style: const TextStyle(
                               fontSize: 17,
@@ -302,7 +311,9 @@ class _CustomerJobPanelState extends State<CustomerJobPanel> {
                           const SizedBox(height: 10),
                           Text(
                             searching
-                                ? 'سيصلك إشعار فور وصول عروض جديدة.'
+                                ? (overDeadline
+                                    ? 'يمكنك إلغاء الطلب أو إعادة البحث.'
+                                    : 'سيصلك إشعار فور وصول عروض جديدة.')
                                 : AppStrings.waitingForProviderBody,
                             textAlign: TextAlign.center,
                             style: const TextStyle(
@@ -312,7 +323,7 @@ class _CustomerJobPanelState extends State<CustomerJobPanel> {
                               color: Color(0xFF92400E),
                             ),
                           ),
-                          if (searching) ...[
+                          if (activelySearching) ...[
                             const SizedBox(height: 18),
                             const SizedBox(
                               width: 28,
@@ -378,38 +389,40 @@ class _CustomerJobPanelState extends State<CustomerJobPanel> {
                         ),
                       ),
                     ],
-                    const SizedBox(height: 14),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 12,
-                      ),
-                      decoration: BoxDecoration(
-                        color: AppColors.azureTint,
-                        borderRadius: BorderRadius.circular(14),
-                      ),
-                      child: const Row(
-                        children: [
-                          Icon(
-                            Icons.autorenew_rounded,
-                            size: 20,
-                            color: AppColors.azure,
-                          ),
-                          SizedBox(width: 10),
-                          Expanded(
-                            child: Text(
-                              'نعيد المحاولة تلقائياً كل فترة قصيرة.',
-                              style: TextStyle(
-                                fontSize: 12.5,
-                                fontWeight: FontWeight.w600,
-                                color: AppColors.ink,
-                                height: 1.35,
+                    if (!searching) ...[
+                      const SizedBox(height: 14),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 12,
+                        ),
+                        decoration: BoxDecoration(
+                          color: AppColors.azureTint,
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                        child: const Row(
+                          children: [
+                            Icon(
+                              Icons.autorenew_rounded,
+                              size: 20,
+                              color: AppColors.azure,
+                            ),
+                            SizedBox(width: 10),
+                            Expanded(
+                              child: Text(
+                                'نعيد المحاولة تلقائياً كل فترة قصيرة.',
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: AppColors.ink,
+                                  height: 1.35,
+                                ),
                               ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
-                    ),
+                    ],
                   ],
                 ),
               ),
@@ -523,7 +536,7 @@ class _CustomerJobPanelState extends State<CustomerJobPanel> {
         s == JobStatus.inProgress;
   }
 
-  String _title(JobStatus s) {
+  String _title(JobStatus s, {bool overDeadline = false}) {
     final parts = job.isPartsOrder;
     final oil = job.isOilOrder;
     final wash = job.isWashOrder;
@@ -531,14 +544,8 @@ class _CustomerJobPanelState extends State<CustomerJobPanel> {
     switch (s) {
       case JobStatus.dispatching:
       case JobStatus.offerPending:
-        if (wash) return 'بانتظار عروض الغسيل';
-        if (tow) return 'بانتظار عروض السطحة';
-        return job.isEmergency
-            ? AppStrings.searching
-            : AppStrings.collectingQuotes;
+        return overDeadline ? 'متابعة الطلب' : providerSearchTitle(job);
       case JobStatus.comparing:
-        if (wash) return 'بانتظار عروض الغسيل';
-        if (tow) return 'بانتظار عروض السطحة';
         return AppStrings.compareQuotes;
       case JobStatus.providerQueued:
         if (oil) return 'ورشة الزيوت مشغولة بطلب آخر';
@@ -640,7 +647,8 @@ class _CustomerJobPanelState extends State<CustomerJobPanel> {
   }
 
   Future<void> _confirmCancel(BuildContext context) async {
-    final reason = await _askReason(context, 'إلغاء الطلب', 'سبب الإلغاء (اختياري)');
+    final reason =
+        await _askReason(context, 'إلغاء الطلب', 'سبب الإلغاء (اختياري)');
     if (reason == null || !context.mounted) return;
     try {
       await AppScope.of(context).jobs.customerCancelJob(job.id, reason: reason);
@@ -665,7 +673,7 @@ class _CustomerJobPanelState extends State<CustomerJobPanel> {
                 borderRadius: BorderRadius.circular(16),
               ),
               child: const Text(
-                'انسحب المزود — جاري البحث عن بديل.',
+                'انسحب المزود من الطلب.',
                 style: TextStyle(
                   height: 1.55,
                   fontWeight: FontWeight.w600,
@@ -679,9 +687,7 @@ class _CustomerJobPanelState extends State<CustomerJobPanel> {
         if (job.isEmergency) {
           return [
             ...head,
-            const LinearProgressIndicator(),
-            const SizedBox(height: 12),
-            const Text('بانتظار القبول'),
+            WaitingOffersHint(job: job, showProgress: true, showTitle: false),
           ];
         }
         if (job.isPartsOrder) {
@@ -736,10 +742,6 @@ class _CustomerJobPanelState extends State<CustomerJobPanel> {
         }
         return [
           ...head,
-          const LinearProgressIndicator(),
-          const SizedBox(height: 12),
-          const Text('بانتظار العروض'),
-          const SizedBox(height: 16),
           QuoteCompareList(job: job, selectable: false),
         ];
       case JobStatus.comparing:
@@ -1056,7 +1058,8 @@ class _CustomerJobPanelState extends State<CustomerJobPanel> {
       const SizedBox(height: 10),
       _techLine(),
       const SizedBox(height: 8),
-      _priceLine('سعر القطعة المتفق', job.billAmount > 0 ? job.billAmount : job.initialPrice),
+      _priceLine('سعر القطعة المتفق',
+          job.billAmount > 0 ? job.billAmount : job.initialPrice),
       if (job.warranty.enabled) ...[
         const SizedBox(height: 10),
         StatusPill(
@@ -1073,7 +1076,8 @@ class _CustomerJobPanelState extends State<CustomerJobPanel> {
       const SizedBox(height: 10),
       _techLine(),
       const SizedBox(height: 8),
-      _priceLine('المبلغ عند الاستلام', job.billAmount > 0 ? job.billAmount : job.initialPrice),
+      _priceLine('المبلغ عند الاستلام',
+          job.billAmount > 0 ? job.billAmount : job.initialPrice),
       if (job.warranty.enabled) ...[
         const SizedBox(height: 10),
         StatusPill(
@@ -1164,7 +1168,8 @@ class _CustomerJobPanelState extends State<CustomerJobPanel> {
           ),
           const SizedBox(width: 10),
           Expanded(
-            child: Text(name, style: const TextStyle(fontWeight: FontWeight.w700)),
+            child:
+                Text(name, style: const TextStyle(fontWeight: FontWeight.w700)),
           ),
         ],
       ),

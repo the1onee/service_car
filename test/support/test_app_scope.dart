@@ -21,6 +21,17 @@ Widget stubRoleHome(AppUser profile, String roleKey) {
   );
 }
 
+class TestUserRepository extends UserRepository {
+  TestUserRepository({required super.watchOverride});
+
+  final providerReadyUids = <String>[];
+
+  @override
+  Future<void> ensureProviderReady(String uid) async {
+    providerReadyUids.add(uid);
+  }
+}
+
 class TestSession {
   TestSession({
     String? initialUid,
@@ -41,14 +52,14 @@ class TestSession {
       currentUidOverride: () => _uid,
     );
     auth.registering.value = registering;
-    users = UserRepository(
+    users = TestUserRepository(
       watchOverride: profileStreamOverride ??
           (uid) {
-        if (profile != null && profile.id == uid) {
-          return Stream<AppUser?>.value(profile);
-        }
-        return Stream<AppUser?>.value(null);
-      },
+            if (profile != null && profile.id == uid) {
+              return Stream<AppUser?>.value(profile);
+            }
+            return Stream<AppUser?>.value(null);
+          },
     );
     jobs = JobRepository();
     dispatch = DispatchService(jobs);
@@ -63,7 +74,7 @@ class TestSession {
   late final StreamController<String?> _uidController;
   String? _uid;
   late final AuthService auth;
-  late final UserRepository users;
+  late final TestUserRepository users;
   late final JobRepository jobs;
   late final DispatchService dispatch;
   late final LocationService location;

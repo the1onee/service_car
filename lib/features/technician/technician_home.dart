@@ -29,8 +29,8 @@ import 'package:barrr/models/warranty_claim.dart';
 import 'package:barrr/services/fcm_service.dart';
 import 'package:barrr/services/geo_write_throttle.dart';
 import 'package:barrr/services/location_service.dart';
+import 'package:barrr/services/user_repository.dart';
 import 'package:barrr/services/warranty_claims_repository.dart';
-
 
 part 'technician_account.part.dart';
 
@@ -49,8 +49,16 @@ class _TechnicianHomeState extends State<TechnicianHome>
   StreamSubscription<List<JobOffer>>? _offersSub;
   StreamSubscription<Job?>? _activeJobSub;
   StreamSubscription? _acceptedJobsSub;
+  StreamSubscription<AppUser?>? _savedGeoSub;
   Timer? _geoHeartbeat;
-  late final ValueNotifier<LatLng> _meNotifier;
+  final _map = MapController();
+  LatLng? _point;
+  DateTime? _pointOrder;
+  LocationResult? _pendingFix;
+  LocationResult? _writingFix;
+  Future<void>? _pendingWrite;
+  int _trackingGeneration = 0;
+  bool _trackingAllowed = true;
   List<JobOffer> _liveOffers = const [];
   final Set<String> _closedOffers = {};
   final _knownAcceptedIds = <String>{};
@@ -77,21 +85,27 @@ class _TechnicianHomeState extends State<TechnicianHome>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _meNotifier = ValueNotifier(
-      const LatLng(AppConstants.defaultLat, AppConstants.defaultLng),
-    );
+    final geo = widget.profile.geo;
+    if (geo != null) {
+      _point = LatLng(geo.latitude, geo.longitude);
+      _pointOrder = widget.profile.savedGeoOrder;
+    }
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (!_booted) return;
     switch (state) {
       case AppLifecycleState.resumed:
-        unawaited(_resumeTracking());
+        _trackingAllowed = true;
+        if (_booted) unawaited(_resumeTracking());
       case AppLifecycleState.inactive:
       case AppLifecycleState.paused:
       case AppLifecycleState.hidden:
       case AppLifecycleState.detached:
+        _trackingAllowed = false;
+        if (_pendingFix != null && mounted) {
+          _scheduleWrite(AppScope.of(context).users, force: true);
+        }
         _stopTracking();
     }
   }
@@ -105,6 +119,7 @@ class _TechnicianHomeState extends State<TechnicianHome>
     _userStream ??= scope.users.watch(uid);
     if (_booted) return;
     _booted = true;
+    _savedGeoSub = _userStream!.listen(_adoptSavedGeo, onError: (_) {});
     _activeJobSub = scope.jobs.watchActiveForTechnician(uid).listen((job) {
       if (!mounted) return;
       setState(() {
@@ -116,8 +131,7 @@ class _TechnicianHomeState extends State<TechnicianHome>
     });
     _offersSub = scope.jobs.watchPendingOffers(uid).listen((offers) {
       if (!mounted) return;
-      final live =
-          offers.where((o) => !_closedOffers.contains(o.id)).toList();
+      final live = offers.where((o) => !_closedOffers.contains(o.id)).toList();
       setState(() {
         _liveOffers = live;
         if (live.isEmpty) {
@@ -184,7 +198,7 @@ class _TechnicianHomeState extends State<TechnicianHome>
       },
       onError: (_) {},
     );
-    _boot();
+    unawaited(_boot(scope));
   }
 
   Stream<List<Job>> _ensureRecentJobs() {
@@ -192,17 +206,40 @@ class _TechnicianHomeState extends State<TechnicianHome>
         AppScope.of(context).jobs.watchRecentForTechnician(widget.profile.id);
   }
 
-  Future<void> _boot() async {
-    final scope = AppScope.of(context);
-    final zone = await scope.settings.getActiveCity();
-    final fallback = zone != null
-        ? LatLng(zone.centerLat, zone.centerLng)
-        : const LatLng(AppConstants.defaultLat, AppConstants.defaultLng);
-    final located = await scope.location.currentWithStatus(fallback: fallback);
-    _meNotifier.value = located.latLng;
-    _haveLiveGeo = located.outcome == LocationOutcome.ok;
-    _zone = zone;
-    _startTracking(writeInitialGeo: _haveLiveGeo);
+  void _adoptSavedGeo(AppUser? user) {
+    final geo = user?.geo;
+    if (!mounted || geo == null) return;
+    final at = user!.savedGeoOrder;
+    final previous = _pointOrder;
+    if (_point != null &&
+        (at == null || (previous != null && !at.isAfter(previous)))) {
+      return;
+    }
+    final recenter = !_haveLiveGeo;
+    setState(() {
+      _point = LatLng(geo.latitude, geo.longitude);
+      _pointOrder = at;
+      _pendingFix = null;
+      _haveLiveGeo = false;
+    });
+    if (recenter) _centerOnPoint();
+  }
+
+  void _centerOnPoint() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final point = _point;
+      if (mounted && point != null) _map.move(point, _map.camera.zoom);
+    });
+  }
+
+  LatLng get _center =>
+      _point ??
+      (_zone == null
+          ? const LatLng(AppConstants.defaultLat, AppConstants.defaultLng)
+          : LatLng(_zone!.centerLat, _zone!.centerLng));
+
+  Future<void> _boot(AppScope scope) async {
+    if (_trackingAllowed) unawaited(_resumeTracking());
     unawaited(scope.users.ensureProviderReady(widget.profile.id));
     unawaited(scope.jobs.normalizeProviderQueue(widget.profile.id));
     unawaited(
@@ -210,52 +247,121 @@ class _TechnicianHomeState extends State<TechnicianHome>
         providerRole: widget.profile.role.name,
       ),
     );
-    if (mounted) setState(() {});
+    try {
+      final zone = await scope.settings.getActiveCity();
+      if (!mounted) return;
+      setState(() => _zone = zone);
+      if (_point == null && zone != null) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && _point == null) _map.move(_center, 14);
+        });
+      }
+    } catch (_) {
+      // Location tracking doesn't depend on the city settings request.
+    }
   }
 
   Future<void> _resumeTracking() async {
     final scope = AppScope.of(context);
-    final located = await scope.location.currentWithStatus(
-      fallback: _meNotifier.value,
+    _stopTracking();
+    final generation = _trackingGeneration;
+    await _refreshLocation();
+    if (!_isTracking(generation)) return;
+    _posSub = scope.location.trackFresh().listen(
+      (position) {
+        if (!_isTracking(generation)) return;
+        final fix = LocationResult(
+          latLng: LatLng(position.latitude, position.longitude),
+          outcome: LocationOutcome.ok,
+          capturedAt: position.timestamp,
+        );
+        if (_acceptFix(fix)) _scheduleWrite(scope.users);
+      },
+      onError: (_) {},
     );
-    if (!mounted) return;
-    if (located.outcome == LocationOutcome.ok) {
-      _meNotifier.value = located.latLng;
-      _haveLiveGeo = true;
-      _startTracking(writeInitialGeo: true);
-      return;
-    }
-    _startTracking();
+    _geoHeartbeat = Timer.periodic(AppConstants.geoHeartbeatInterval, (_) {
+      if (_isTracking(generation)) _scheduleWrite(scope.users, force: true);
+    });
   }
 
-  void _startTracking({bool writeInitialGeo = false}) {
-    _posSub?.cancel();
-    _geoHeartbeat?.cancel();
+  bool _isTracking(int generation) =>
+      mounted && _trackingAllowed && generation == _trackingGeneration;
+
+  Future<LocationResult> _refreshLocation() async {
+    final generation = _trackingGeneration;
     final scope = AppScope.of(context);
-    _posSub = scope.location.track().listen((p) {
-      final next = LatLng(p.latitude, p.longitude);
-      _meNotifier.value = next;
-      _haveLiveGeo = true;
-      final geo = GeoPoint(p.latitude, p.longitude);
-      if (!_geoThrottle.shouldWrite(geo)) return;
-      scope.users.setGeo(widget.profile.id, geo);
-    });
-    _geoHeartbeat = Timer.periodic(AppConstants.geoHeartbeatInterval, (_) {
-      if (!_haveLiveGeo) return;
-      final me = _meNotifier.value;
-      final geo = GeoPoint(me.latitude, me.longitude);
-      if (!_geoThrottle.shouldWrite(geo, force: true)) return;
-      scope.users.setGeo(widget.profile.id, geo);
-    });
-    if (!writeInitialGeo) return;
-    final me = _meNotifier.value;
-    final geo = GeoPoint(me.latitude, me.longitude);
-    if (_geoThrottle.shouldWrite(geo, force: true)) {
-      scope.users.setGeo(widget.profile.id, geo);
+    final result =
+        await scope.location.currentFreshWithStatus(fallback: _center);
+    if (!_isTracking(generation)) {
+      return LocationResult(latLng: _center, outcome: LocationOutcome.error);
     }
+    if (result.outcome != LocationOutcome.ok) return result;
+    if (_acceptFix(result)) {
+      _scheduleWrite(scope.users, force: true);
+    }
+    // A competing location read may already have confirmed a newer point.
+    return LocationResult(latLng: _center, outcome: LocationOutcome.ok);
+  }
+
+  Future<LocationResult> _ensureSavedLocation() async {
+    final scope = AppScope.of(context);
+    final result = _point == null
+        ? await _refreshLocation()
+        : LocationResult(latLng: _center, outcome: LocationOutcome.ok);
+    if (mounted && result.outcome == LocationOutcome.ok) {
+      await _writePendingFix(scope.users);
+    }
+    return result;
+  }
+
+  bool _acceptFix(LocationResult fix) {
+    final at = fix.capturedAt;
+    final previous = _pointOrder;
+    if (at == null || (previous != null && !at.isAfter(previous))) return false;
+    final recenter = !_haveLiveGeo;
+    setState(() {
+      _point = fix.latLng;
+      _pointOrder = at;
+      _pendingFix = fix;
+      _haveLiveGeo = true;
+    });
+    if (recenter) _centerOnPoint();
+    return true;
+  }
+
+  void _scheduleWrite(UserRepository users, {bool force = false}) {
+    final fix = _pendingFix;
+    if (fix == null || identical(fix, _writingFix)) return;
+    final geo = GeoPoint(fix.latLng.latitude, fix.latLng.longitude);
+    if (_geoThrottle.shouldWrite(geo, force: force)) {
+      unawaited(_writePendingFix(users).catchError((Object error) {
+        debugPrint('Technician location write failed: $error');
+      }));
+    }
+  }
+
+  Future<void> _writePendingFix(UserRepository users) {
+    final fix = _pendingFix;
+    if (fix == null) return Future.value();
+    if (identical(fix, _writingFix)) return _pendingWrite!;
+    _writingFix = fix;
+    return _pendingWrite = users
+        .setTechnicianGeo(
+      widget.profile.id,
+      GeoPoint(fix.latLng.latitude, fix.latLng.longitude),
+      capturedAt: fix.capturedAt!,
+    )
+        .then((_) {
+      if (identical(_pendingFix, fix)) _pendingFix = null;
+    }).whenComplete(() {
+      if (!identical(_writingFix, fix)) return;
+      _writingFix = null;
+      _pendingWrite = null;
+    });
   }
 
   void _stopTracking() {
+    _trackingGeneration++;
     _posSub?.cancel();
     _posSub = null;
     _geoHeartbeat?.cancel();
@@ -272,7 +378,8 @@ class _TechnicianHomeState extends State<TechnicianHome>
     _offersSub?.cancel();
     _activeJobSub?.cancel();
     _acceptedJobsSub?.cancel();
-    _meNotifier.dispose();
+    _savedGeoSub?.cancel();
+    _map.dispose();
     super.dispose();
   }
 
@@ -297,9 +404,8 @@ class _TechnicianHomeState extends State<TechnicianHome>
     if (userStream == null) {
       return const Center(child: CircularProgressIndicator());
     }
-    _activeJobStream ??= AppScope.of(context)
-        .jobs
-        .watchActiveForTechnician(widget.profile.id);
+    _activeJobStream ??=
+        AppScope.of(context).jobs.watchActiveForTechnician(widget.profile.id);
     return IndexedStack(
       index: _tab,
       sizing: StackFit.expand,
@@ -308,12 +414,14 @@ class _TechnicianHomeState extends State<TechnicianHome>
           profileId: widget.profile.id,
           fallbackProfile: widget.profile,
           zone: _zone,
-          meListenable: _meNotifier,
+          mapController: _map,
+          center: _center,
+          point: _point,
           userStream: userStream,
           activeJobStream: _activeJobStream!,
           liveOffers: _liveOffers,
-          showOfferQueue: _showOfferQueue &&
-              !jobBlocksIncomingOffers(_activeJob),
+          showOfferQueue:
+              _showOfferQueue && !jobBlocksIncomingOffers(_activeJob),
           onSoftDismissOffer: (id) => setState(() {
             _closedOffers.add(id);
             _liveOffers =
@@ -327,17 +435,8 @@ class _TechnicianHomeState extends State<TechnicianHome>
             if (_liveOffers.isEmpty) _showOfferQueue = false;
           }),
           haveLiveGeo: _haveLiveGeo,
-          onLocated: (point) {
-            _meNotifier.value = point;
-            _haveLiveGeo = true;
-            final geo = GeoPoint(point.latitude, point.longitude);
-            if (_geoThrottle.shouldWrite(geo, force: true)) {
-              unawaited(
-                AppScope.of(context).users.setGeo(widget.profile.id, geo),
-              );
-            }
-            if (mounted) setState(() {});
-          },
+          locate: _refreshLocation,
+          ensureSavedLocation: _ensureSavedLocation,
         ),
         _ordersTab(userStream, _ensureRecentJobs()),
         _walletTab(userStream),
@@ -356,8 +455,7 @@ class _TechnicianHomeState extends State<TechnicianHome>
         final me = snap.data ?? widget.profile;
         return Column(
           children: [
-            if (_liveOffers.isNotEmpty &&
-                !jobBlocksIncomingOffers(_activeJob))
+            if (_liveOffers.isNotEmpty && !jobBlocksIncomingOffers(_activeJob))
               Material(
                 color: const Color(0xFFFFF4D6),
                 child: InkWell(
@@ -386,8 +484,7 @@ class _TechnicianHomeState extends State<TechnicianHome>
                 ),
               ),
             StreamBuilder<List<WarrantyClaim>>(
-              stream:
-                  WarrantyClaimsRepository().watchOpenForProvider(me.id),
+              stream: WarrantyClaimsRepository().watchOpenForProvider(me.id),
               builder: (context, claimsSnap) {
                 final open = claimsSnap.data ?? const <WarrantyClaim>[];
                 if (open.isEmpty) return const SizedBox.shrink();
@@ -474,28 +571,34 @@ class _TechnicianMapTab extends StatelessWidget {
     required this.profileId,
     required this.fallbackProfile,
     required this.zone,
-    required this.meListenable,
+    required this.mapController,
+    required this.center,
+    required this.point,
     required this.userStream,
     required this.activeJobStream,
     required this.liveOffers,
     required this.showOfferQueue,
     required this.onSoftDismissOffer,
     required this.onConsumedOffer,
-    required this.onLocated,
+    required this.locate,
+    required this.ensureSavedLocation,
     required this.haveLiveGeo,
   });
 
   final String profileId;
   final AppUser fallbackProfile;
   final CityZone? zone;
-  final ValueNotifier<LatLng> meListenable;
+  final MapController mapController;
+  final LatLng center;
+  final LatLng? point;
   final Stream<AppUser?> userStream;
   final Stream<Job?> activeJobStream;
   final List<JobOffer> liveOffers;
   final bool showOfferQueue;
   final ValueChanged<String> onSoftDismissOffer;
   final ValueChanged<String> onConsumedOffer;
-  final ValueChanged<LatLng> onLocated;
+  final Future<LocationResult> Function() locate;
+  final Future<LocationResult> Function() ensureSavedLocation;
   final bool haveLiveGeo;
 
   @override
@@ -510,59 +613,181 @@ class _TechnicianMapTab extends StatelessWidget {
           builder: (context, jobSnap) {
             final job = jobSnap.data;
             return Stack(
-                  children: [
-                    ValueListenableBuilder<LatLng>(
-                      valueListenable: meListenable,
-                      builder: (context, mePoint, _) {
-                        final markers = <Marker>[
-                          pinMarker(mePoint, color: AppColors.emerald),
-                          if (job != null)
-                            pinMarker(
-                              LatLng(
-                                job.displayLocation.latitude,
-                                job.displayLocation.longitude,
+              children: [
+                Builder(
+                  builder: (context) {
+                    final markers = <Marker>[
+                      if (point != null)
+                        pinMarker(point!, color: AppColors.emerald),
+                      if (job != null)
+                        pinMarker(
+                          LatLng(
+                            job.displayLocation.latitude,
+                            job.displayLocation.longitude,
+                          ),
+                          color: AppColors.amber,
+                        ),
+                    ];
+                    final circles = <CircleMarker>[
+                      if (zone != null)
+                        coverageCircle(
+                          centerLat: zone!.centerLat,
+                          centerLng: zone!.centerLng,
+                          radiusKm: zone!.radiusKm,
+                        ),
+                    ];
+                    return Stack(
+                      children: [
+                        OsmMap(
+                          mapController: mapController,
+                          center: center,
+                          zoom: 14,
+                          markers: markers,
+                          circles: circles,
+                          locate: locate,
+                        ),
+                        Positioned(
+                          top: 0,
+                          left: 0,
+                          right: 0,
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              FieldTopBar(
+                                city: zone?.nameAr,
+                                caption: 'الفني',
+                                trailing: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    ProviderActiveSwitch(
+                                      user: me,
+                                      ensureSavedLocation: ensureSavedLocation,
+                                    ),
+                                    NotificationsBellButton(uid: me.id),
+                                  ],
+                                ),
                               ),
-                              color: AppColors.amber,
-                            ),
-                        ];
-                        final circles = <CircleMarker>[
-                          if (zone != null)
-                            coverageCircle(
-                              centerLat: zone!.centerLat,
-                              centerLng: zone!.centerLng,
-                              radiusKm: zone!.radiusKm,
-                            ),
-                        ];
-                        return Stack(
-                          children: [
-                            OsmMap(
-                              center: mePoint,
-                              zoom: 14,
-                              markers: markers,
-                              circles: circles,
-                              onLocated: onLocated,
-                            ),
-                            Positioned(
-                              top: 0,
-                              left: 0,
-                              right: 0,
-                              child: Column(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  FieldTopBar(
-                                    city: zone?.nameAr,
-                                    caption: 'الفني',
-                                    trailing: Row(
-                                      mainAxisSize: MainAxisSize.min,
+                              if (!haveLiveGeo && point != null)
+                                Padding(
+                                  padding: const EdgeInsets.fromLTRB(
+                                    16,
+                                    8,
+                                    16,
+                                    0,
+                                  ),
+                                  child: Align(
+                                    alignment: Alignment.centerRight,
+                                    child: Material(
+                                      color: Colors.white,
+                                      elevation: 1,
+                                      borderRadius: BorderRadius.circular(20),
+                                      child: InkWell(
+                                        borderRadius: BorderRadius.circular(20),
+                                        onTap: () async {
+                                          final result = await locate();
+                                          if (!context.mounted) return;
+                                          if (result.outcome ==
+                                              LocationOutcome.ok) {
+                                            mapController.move(
+                                              result.latLng,
+                                              16,
+                                            );
+                                            return;
+                                          }
+                                          ScaffoldMessenger.of(context)
+                                              .showSnackBar(
+                                            SnackBar(
+                                              content: Text(
+                                                LocationService.messageFor(
+                                                  result.outcome,
+                                                ),
+                                              ),
+                                            ),
+                                          );
+                                        },
+                                        child: const Padding(
+                                          padding: EdgeInsets.symmetric(
+                                            horizontal: 12,
+                                            vertical: 8,
+                                          ),
+                                          child: Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              Icon(
+                                                Icons.my_location,
+                                                size: 16,
+                                                color: AppColors.inkSoft,
+                                              ),
+                                              SizedBox(width: 6),
+                                              Text(
+                                                'آخر موقع محفوظ · تحديث',
+                                                style: TextStyle(
+                                                  fontSize: 12.5,
+                                                  fontWeight: FontWeight.w700,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                )
+                              else if (!haveLiveGeo)
+                                Material(
+                                  color: const Color(0xFFFFF3E0),
+                                  child: Padding(
+                                    padding: const EdgeInsets.fromLTRB(
+                                      16,
+                                      10,
+                                      16,
+                                      10,
+                                    ),
+                                    child: Row(
                                       children: [
-                                        ProviderActiveSwitch(user: me),
-                                        NotificationsBellButton(uid: me.id),
+                                        const Icon(
+                                          Icons.location_off_outlined,
+                                          color: Color(0xFFE65100),
+                                          size: 20,
+                                        ),
+                                        const SizedBox(width: 10),
+                                        const Expanded(
+                                          child: Text(
+                                            'لم يُحدَّد موقعك الفعلي بعد. اضغط زر الموقع على الخريطة واسمح بالوصول.',
+                                            style: TextStyle(
+                                              fontSize: 12.5,
+                                              height: 1.35,
+                                              fontWeight: FontWeight.w600,
+                                              color: Color(0xFFBF360C),
+                                            ),
+                                          ),
+                                        ),
                                       ],
                                     ),
                                   ),
-                                  if (!haveLiveGeo)
-                                    Material(
-                                      color: const Color(0xFFFFF3E0),
+                                ),
+                              StreamBuilder<List<WarrantyClaim>>(
+                                stream: WarrantyClaimsRepository()
+                                    .watchOpenForProvider(me.id),
+                                builder: (context, claimsSnap) {
+                                  final open = claimsSnap.data ??
+                                      const <WarrantyClaim>[];
+                                  if (open.isEmpty) {
+                                    return const SizedBox.shrink();
+                                  }
+                                  return Material(
+                                    color: const Color(0xFFE8F5E9),
+                                    child: InkWell(
+                                      onTap: () {
+                                        Navigator.of(context).push(
+                                          MaterialPageRoute<void>(
+                                            builder: (_) =>
+                                                ProviderWarrantyClaimsScreen(
+                                              profile: me,
+                                            ),
+                                          ),
+                                        );
+                                      },
                                       child: Padding(
                                         padding: const EdgeInsets.fromLTRB(
                                           16,
@@ -573,146 +798,93 @@ class _TechnicianMapTab extends StatelessWidget {
                                         child: Row(
                                           children: [
                                             const Icon(
-                                              Icons.location_off_outlined,
-                                              color: Color(0xFFE65100),
-                                              size: 20,
+                                              Icons.verified_user_outlined,
                                             ),
-                                            const SizedBox(width: 10),
-                                            const Expanded(
+                                            const SizedBox(width: 8),
+                                            Expanded(
                                               child: Text(
-                                                'لم يُحدَّد موقعك الفعلي بعد. اضغط زر الموقع على الخريطة واسمح بالوصول.',
-                                                style: TextStyle(
-                                                  fontSize: 12.5,
-                                                  height: 1.35,
-                                                  fontWeight: FontWeight.w600,
-                                                  color: Color(0xFFBF360C),
+                                                open.length == 1
+                                                    ? 'ضمان — توجّه للعميل لفحص المشكلة'
+                                                    : '${open.length} مطالبات ضمان — توجّه للعملاء',
+                                                style: const TextStyle(
+                                                  fontWeight: FontWeight.w700,
                                                 ),
                                               ),
                                             ),
+                                            const Icon(Icons.chevron_left),
                                           ],
                                         ),
                                       ),
                                     ),
-                                  StreamBuilder<List<WarrantyClaim>>(
-                                    stream: WarrantyClaimsRepository()
-                                        .watchOpenForProvider(me.id),
-                                    builder: (context, claimsSnap) {
-                                      final open = claimsSnap.data ??
-                                          const <WarrantyClaim>[];
-                                      if (open.isEmpty) {
-                                        return const SizedBox.shrink();
-                                      }
-                                      return Material(
-                                        color: const Color(0xFFE8F5E9),
-                                        child: InkWell(
-                                          onTap: () {
-                                            Navigator.of(context).push(
-                                              MaterialPageRoute<void>(
-                                                builder: (_) =>
-                                                    ProviderWarrantyClaimsScreen(
-                                                  profile: me,
-                                                ),
-                                              ),
-                                            );
-                                          },
-                                          child: Padding(
-                                            padding: const EdgeInsets.fromLTRB(
-                                              16,
-                                              10,
-                                              16,
-                                              10,
-                                            ),
-                                            child: Row(
-                                              children: [
-                                                const Icon(
-                                                  Icons.verified_user_outlined,
-                                                ),
-                                                const SizedBox(width: 8),
-                                                Expanded(
-                                                  child: Text(
-                                                    open.length == 1
-                                                        ? 'ضمان — توجّه للعميل لفحص المشكلة'
-                                                        : '${open.length} مطالبات ضمان — توجّه للعملاء',
-                                                    style: const TextStyle(
-                                                      fontWeight:
-                                                          FontWeight.w700,
-                                                    ),
-                                                  ),
-                                                ),
-                                                const Icon(Icons.chevron_left),
-                                              ],
-                                            ),
-                                          ),
-                                        ),
-                                      );
-                                    },
-                                  ),
-                                ],
+                                  );
+                                },
                               ),
-                            ),
-                            Align(
-                              alignment: Alignment.bottomCenter,
-                              child: ProviderVisitDock(
-                                providerId: profileId,
-                                activeJob: job,
-                                panelBuilder: (active) =>
-                                    TechJobPanel(job: active, me: me),
-                                idlePanel: Padding(
-                                  padding: const EdgeInsets.fromLTRB(
-                                    16,
-                                    0,
-                                    16,
-                                    12,
-                                  ),
-                                  child: FieldCard(
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Text(
-                                          !me.isOnline
-                                              ? 'غير نشط — فعّل الاستقبال لاستلام الطلبات'
-                                              : ready
-                                                  ? 'بانتظار طلبات الخدمة'
-                                                  : (me.isApproved
-                                                      ? 'اشحن المحفظة لاستقبال الطلبات'
-                                                      : AppStrings
-                                                          .pendingVerify),
-                                          style: const TextStyle(
-                                              fontWeight: FontWeight.w700),
-                                        ),
-                                        const SizedBox(height: 2),
-                                        Text(
-                                          'الرصيد ${formatIqd(me.walletBalance)}',
-                                          style: const TextStyle(
-                                            color: AppColors.inkSoft,
-                                            fontSize: 12,
-                                          ),
-                                        ),
-                                      ],
+                            ],
+                          ),
+                        ),
+                        Align(
+                          alignment: Alignment.bottomCenter,
+                          child: ProviderVisitDock(
+                            providerId: profileId,
+                            activeJob: job,
+                            panelBuilder: (active) =>
+                                TechJobPanel(job: active, me: me),
+                            idlePanel: Padding(
+                              padding: const EdgeInsets.fromLTRB(
+                                16,
+                                0,
+                                16,
+                                12,
+                              ),
+                              child: FieldCard(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Text(
+                                      !me.isOnline
+                                          ? 'غير نشط — فعّل الاستقبال لاستلام الطلبات'
+                                          : !ready
+                                              ? (me.isApproved
+                                                  ? 'اشحن المحفظة لاستقبال الطلبات'
+                                                  : AppStrings.pendingVerify)
+                                              : !me.hasSavedLiveGeo
+                                                  ? 'حدّد موقعك لاستقبال طلبات الخدمة'
+                                                  : 'بانتظار طلبات الخدمة',
+                                      style: const TextStyle(
+                                          fontWeight: FontWeight.w700),
                                     ),
-                                  ),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      'الرصيد ${formatIqd(me.walletBalance)}',
+                                      style: const TextStyle(
+                                        color: AppColors.inkSoft,
+                                        fontSize: 12,
+                                      ),
+                                    ),
+                                  ],
                                 ),
                               ),
                             ),
-                          ],
-                        );
-                      },
-                    ),
-                    if (showOfferQueue &&
-                        liveOffers.isNotEmpty &&
-                        !jobBlocksIncomingOffers(job))
-                      Positioned.fill(
-                        child: OfferOverlay(
-                          offers: liveOffers,
-                          providerName: me.name,
-                          onSoftDismiss: onSoftDismissOffer,
-                          onConsumed: onConsumedOffer,
+                          ),
                         ),
-                      ),
-                  ],
-                );
+                      ],
+                    );
+                  },
+                ),
+                if (showOfferQueue &&
+                    liveOffers.isNotEmpty &&
+                    !jobBlocksIncomingOffers(job))
+                  Positioned.fill(
+                    child: OfferOverlay(
+                      offers: liveOffers,
+                      providerName: me.name,
+                      onSoftDismiss: onSoftDismissOffer,
+                      onConsumed: onConsumedOffer,
+                    ),
+                  ),
+              ],
+            );
           },
         );
       },

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
@@ -11,6 +13,7 @@ import 'package:barrr/features/shell/auth_gate.dart';
 import 'package:barrr/firebase_options.dart';
 import 'package:barrr/firebase_options_staging.dart';
 import 'package:barrr/services/fcm_service.dart';
+import 'package:barrr/services/install_token_store.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -99,6 +102,7 @@ class _BootAppState extends State<_BootApp> {
           );
           _messagingHandlerBound = true;
         }
+        unawaited(InstallTokenStore.syncGuest());
       } catch (e, st) {
         logUserError(e, st, 'firebase_addons');
       }

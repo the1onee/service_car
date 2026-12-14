@@ -306,9 +306,14 @@ class StatusPill extends StatelessWidget {
 
 /// مفتاح نشط/غير نشط للمزوّدين — عند الإيقاف لا تُوزَّع طلبات جديدة.
 class ProviderActiveSwitch extends StatefulWidget {
-  const ProviderActiveSwitch({super.key, required this.user});
+  const ProviderActiveSwitch({
+    super.key,
+    required this.user,
+    this.ensureSavedLocation,
+  });
 
   final AppUser user;
+  final Future<LocationResult> Function()? ensureSavedLocation;
 
   @override
   State<ProviderActiveSwitch> createState() => _ProviderActiveSwitchState();
@@ -322,13 +327,14 @@ class _ProviderActiveSwitchState extends State<ProviderActiveSwitch> {
     setState(() => _busy = true);
     try {
       final scope = AppScope.of(context);
-      GeoPoint? liveGeo;
-      if (value && widget.user.usesLiveLocation) {
-        final loc = await scope.location.currentWithStatus();
+      final ensureSavedLocation = widget.ensureSavedLocation;
+      if (value &&
+          widget.user.usesLiveLocation &&
+          !widget.user.hasSavedLiveGeo &&
+          ensureSavedLocation != null) {
+        final loc = await ensureSavedLocation();
         if (!mounted) return;
-        if (loc.outcome == LocationOutcome.ok) {
-          liveGeo = GeoPoint(loc.latLng.latitude, loc.latLng.longitude);
-        } else if (!widget.user.hasFreshLiveGeo) {
+        if (loc.outcome != LocationOutcome.ok && !widget.user.hasSavedLiveGeo) {
           AppSnackBar.showError(
             context,
             LocationService.messageFor(loc.outcome),
@@ -354,11 +360,7 @@ class _ProviderActiveSwitchState extends State<ProviderActiveSwitch> {
           return;
         }
       }
-      final result = await scope.users.setOnline(
-        widget.user.id,
-        value,
-        liveGeo: liveGeo,
-      );
+      final result = await scope.users.setOnline(widget.user.id, value);
       if (!mounted) return;
       if (!result.ok) {
         final msg = switch (result.block) {
@@ -388,7 +390,7 @@ class _ProviderActiveSwitchState extends State<ProviderActiveSwitch> {
       return const SizedBox.shrink();
     }
     final online = me.isOnline;
-    final ready = online && me.canReceiveJobs;
+    final ready = online && me.canReceiveJobs && me.hasSavedLiveGeo;
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -396,7 +398,11 @@ class _ProviderActiveSwitchState extends State<ProviderActiveSwitch> {
           label: online
               ? (ready
                   ? AppStrings.online
-                  : (me.isApproved ? 'رصيد غير كافٍ' : 'بانتظار التوثيق'))
+                  : !me.isApproved
+                      ? 'بانتظار التوثيق'
+                      : !me.canReceiveJobs
+                          ? 'رصيد غير كافٍ'
+                          : 'الموقع مطلوب')
               : AppStrings.offline,
           color: ready ? AppColors.emeraldDeep : AppColors.inkSoft,
           background: ready ? AppColors.emeraldTint : AppColors.recessed,

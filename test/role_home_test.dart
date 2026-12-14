@@ -20,16 +20,18 @@ void main() {
         phone: '7700000000',
       );
 
-  Future<void> pumpRole(WidgetTester tester, UserRole role) async {
-    final session = TestSession(initialUid: user(role).id, profile: user(role));
+  Future<TestSession> pumpRole(WidgetTester tester, UserRole role) async {
+    final profile = user(role);
+    final session = TestSession(initialUid: profile.id, profile: profile);
     addTearDown(session.dispose);
     await tester.pumpWidget(
       session.wrap(
-        RoleHome(profile: user(role), homeBuilder: stubRoleHome),
+        RoleHome(profile: profile, homeBuilder: stubRoleHome),
       ),
     );
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 50));
+    return session;
   }
 
   test('roleHomeKeyFor maps every role', () {
@@ -42,33 +44,39 @@ void main() {
   });
 
   testWidgets('admin home key', (tester) async {
-    await pumpRole(tester, UserRole.admin);
+    final session = await pumpRole(tester, UserRole.admin);
     expect(find.byKey(const ValueKey('home-admin')), findsOneWidget);
     expect(find.text('stub-home-admin'), findsOneWidget);
+    expect(session.users.providerReadyUids, isEmpty);
   });
 
   testWidgets('customer home key', (tester) async {
-    await pumpRole(tester, UserRole.customer);
+    final session = await pumpRole(tester, UserRole.customer);
     expect(find.byKey(const ValueKey('home-customer')), findsOneWidget);
+    expect(session.users.providerReadyUids, isEmpty);
   });
 
   testWidgets('technician home key', (tester) async {
-    await pumpRole(tester, UserRole.technician);
+    final session = await pumpRole(tester, UserRole.technician);
     expect(find.byKey(const ValueKey('home-technician')), findsOneWidget);
+    expect(session.users.providerReadyUids, isEmpty);
   });
 
   testWidgets('workshop home key', (tester) async {
-    await pumpRole(tester, UserRole.workshop);
+    final session = await pumpRole(tester, UserRole.workshop);
     expect(find.byKey(const ValueKey('home-workshop')), findsOneWidget);
+    expect(session.users.providerReadyUids, ['uid-workshop']);
   });
 
   testWidgets('oil workshop home key', (tester) async {
-    await pumpRole(tester, UserRole.oilWorkshop);
+    final session = await pumpRole(tester, UserRole.oilWorkshop);
     expect(find.byKey(const ValueKey('home-oil-workshop')), findsOneWidget);
+    expect(session.users.providerReadyUids, ['uid-oilWorkshop']);
   });
 
   testWidgets('paint shop home key', (tester) async {
-    await pumpRole(tester, UserRole.paintShop);
+    final session = await pumpRole(tester, UserRole.paintShop);
     expect(find.byKey(const ValueKey('home-paint-shop')), findsOneWidget);
+    expect(session.users.providerReadyUids, ['uid-paintShop']);
   });
 }

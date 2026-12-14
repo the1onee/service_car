@@ -134,7 +134,7 @@ class _AddressMapPageState extends State<_AddressMapPage> {
 
   @override
   Widget build(BuildContext context) {
-    final zone = _zone;
+    final zone = widget.requireInZone ? _zone : null;
     final circles = <CircleMarker>[
       if (zone != null)
         coverageCircle(

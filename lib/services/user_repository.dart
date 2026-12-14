@@ -113,11 +113,7 @@ class UserRepository {
     await _db.collection(Cols.userTokens).doc(uid).delete();
   }
 
-  Future<OnlineResult> setOnline(
-    String uid,
-    bool online, {
-    GeoPoint? liveGeo,
-  }) async {
+  Future<OnlineResult> setOnline(String uid, bool online) async {
     final user = await get(uid);
     // الورش لا تُطفأ يدوياً — تبقى نشطة بعد التسجيل/الموافقة.
     if (user != null &&
@@ -135,7 +131,8 @@ class UserRepository {
             !user.isPaintShop)) {
       return const OnlineResult.blocked(OnlineBlock.pending);
     }
-    if (user.verificationStatus == VerificationStatus.rejected && !user.verified) {
+    if (user.verificationStatus == VerificationStatus.rejected &&
+        !user.verified) {
       return const OnlineResult.blocked(OnlineBlock.rejected);
     }
     if (!user.isApproved) {
@@ -153,14 +150,10 @@ class UserRepository {
         );
       }
     }
-    if (user.isTechnician && liveGeo == null && !user.hasFreshLiveGeo) {
+    if (user.isTechnician && !user.hasSavedLiveGeo) {
       return const OnlineResult.blocked(OnlineBlock.locationRequired);
     }
     final patch = <String, dynamic>{'isOnline': true};
-    if (liveGeo != null) {
-      patch['geo'] = liveGeo;
-      patch['geoUpdatedAt'] = FieldValue.serverTimestamp();
-    }
     if (user.isWorkshop) {
       if (user.serviceIds.isEmpty) {
         patch['serviceIds'] = const ['parts'];
@@ -188,7 +181,8 @@ class UserRepository {
         patch['serviceIds'] = fieldIds.isNotEmpty
             ? fieldIds
             : seedServices
-                .where((s) => s.id != 'oil' && s.id != 'parts' && s.id != 'paint')
+                .where(
+                    (s) => s.id != 'oil' && s.id != 'parts' && s.id != 'paint')
                 .map((s) => s.id)
                 .toList();
       } else if (fieldIds.isNotEmpty &&
@@ -204,11 +198,33 @@ class UserRepository {
     return const OnlineResult.ok();
   }
 
+  /// Unordered location update for the oil-workshop flow.
   Future<void> setGeo(String uid, GeoPoint geo) {
     return _userRef(uid).set({
       'geo': geo,
       'geoUpdatedAt': FieldValue.serverTimestamp(),
     }, SetOptions(merge: true));
+  }
+
+  Future<void> setTechnicianGeo(
+    String uid,
+    GeoPoint geo, {
+    required DateTime capturedAt,
+  }) async {
+    final ref = _userRef(uid);
+    await _db.runTransaction((tx) async {
+      final doc = await tx.get(ref);
+      if (!doc.exists) return;
+      final user = AppUser.fromDoc(doc);
+      // Re-read on retries: an older fix can finish after a newer write, even
+      // from another device. Compare capture times, not commit times.
+      if (!user.isTechnician || !user.isNewerGeoFix(capturedAt)) return;
+      tx.update(ref, {
+        'geo': geo,
+        'geoCapturedAt': Timestamp.fromDate(capturedAt),
+        'geoUpdatedAt': FieldValue.serverTimestamp(),
+      });
+    });
   }
 
   Future<void> setAddressAndGeo(String uid, {required String address, required GeoPoint geo}) {
@@ -543,6 +559,7 @@ Future<void> saveCachedProfile(AppUser user) async {
       ? null
       : <String, double>{'lat': geo.latitude, 'lng': geo.longitude};
   map['geoUpdatedAt'] = user.geoUpdatedAt?.millisecondsSinceEpoch;
+  map['geoCapturedAt'] = user.geoCapturedAt?.millisecondsSinceEpoch;
   await prefs.setString(_cachedProfileKey, jsonEncode(map));
 }
 

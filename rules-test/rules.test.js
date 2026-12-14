@@ -13,7 +13,7 @@ import {
   assertSucceeds,
   initializeTestEnvironment,
 } from '@firebase/rules-unit-testing';
-import { doc, getDoc, setDoc, updateDoc } from 'firebase/firestore';
+import { doc, getDoc, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const rules = readFileSync(resolve(__dirname, '../firestore.rules'), 'utf8');
@@ -46,6 +46,50 @@ beforeEach(async () => {
 });
 
 describe('Firestore rules', () => {
+  it('lets guests register or refresh their install token without reading it', async () => {
+    const ref = doc(testEnv.unauthenticatedContext().firestore(),
+      'installTokens/1234567890abcdef1234567890abcdef');
+    const guest = {
+      token: 'test-guest-registration-token',
+      platform: 'android',
+      updatedAt: serverTimestamp(),
+    };
+    await assertFails(setDoc(ref, { ...guest, updatedAt: { arbitrary: true } }));
+    await assertFails(setDoc(ref, { ...guest, claimedAt: serverTimestamp() }));
+    await assertSucceeds(setDoc(ref, guest));
+    await assertSucceeds(setDoc(ref, { ...guest, token: 'test-refreshed-registration-token' }));
+    await assertFails(getDoc(ref));
+  });
+
+  it('protects claimed installations and supports switching accounts on the same device', async () => {
+    const path = 'installTokens/1234567890abcdef1234567890abcdef';
+    const guest = {
+      token: 'test-guest-registration-token',
+      platform: 'android',
+      updatedAt: serverTimestamp(),
+    };
+    const anonymousRef = doc(testEnv.unauthenticatedContext().firestore(), path);
+    const firstRef = doc(testEnv.authenticatedContext('first').firestore(), path);
+    const secondRef = doc(testEnv.authenticatedContext('second').firestore(), path);
+    await assertSucceeds(setDoc(anonymousRef, guest));
+    await assertFails(setDoc(firstRef, { ...guest, claimedUid: 'first' }));
+    await assertSucceeds(setDoc(firstRef, {
+      ...guest, claimedUid: 'first', claimedAt: serverTimestamp(),
+    }));
+    await assertFails(setDoc(anonymousRef, guest));
+    await assertFails(setDoc(secondRef, {
+      ...guest, token: 'test-unrelated-registration-token',
+      claimedUid: 'second', claimedAt: serverTimestamp(),
+    }));
+    await assertSucceeds(setDoc(secondRef, {
+      ...guest, claimedUid: 'second', claimedAt: serverTimestamp(),
+    }));
+    await assertSucceeds(setDoc(secondRef, {
+      ...guest, token: 'test-refreshed-registration-token',
+      claimedUid: 'second', claimedAt: serverTimestamp(),
+    }));
+  });
+
   it('super admin can read and write any user doc', async () => {
     await seed({
       'users/admin1': {

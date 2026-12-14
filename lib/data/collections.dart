@@ -24,4 +24,6 @@ class Cols {
   static const providerSlots = 'providerSlots';
   /// توكن FCM: userTokens/{uid} → { token } (خاص بصاحبه والسيرفر).
   static const userTokens = 'userTokens';
+  /// جهاز فتح التطبيق قبل تسجيل الدخول: installTokens/{installId}.
+  static const installTokens = 'installTokens';
 }

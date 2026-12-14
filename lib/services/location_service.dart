@@ -17,11 +17,13 @@ class LocationResult {
     required this.latLng,
     required this.outcome,
     this.detail = '',
+    this.capturedAt,
   });
 
   final LatLng latLng;
   final LocationOutcome outcome;
   final String detail;
+  final DateTime? capturedAt;
 }
 
 class LocationService {
@@ -108,7 +110,18 @@ class LocationService {
     return result.latLng;
   }
 
-  Future<LocationResult> currentWithStatus({LatLng? fallback}) async {
+  Future<LocationResult> currentWithStatus({LatLng? fallback}) =>
+      _currentWithStatus(fallback: fallback, requireFresh: false);
+
+  /// Technician fixes must be captured after the request, never read from cache.
+  Future<LocationResult> currentFreshWithStatus({LatLng? fallback}) =>
+      _currentWithStatus(fallback: fallback, requireFresh: true);
+
+  Future<LocationResult> _currentWithStatus({
+    required LatLng? fallback,
+    required bool requireFresh,
+  }) async {
+    final requestedAt = DateTime.now();
     final def = fallback ??
         const LatLng(AppConstants.defaultLat, AppConstants.defaultLng);
     try {
@@ -127,13 +140,16 @@ class LocationService {
         return LocationResult(latLng: def, outcome: outcome);
       }
 
-      final position = await _readPosition();
+      final position = requireFresh
+          ? await _readFreshPosition(requestedAt)
+          : await _readPosition();
       if (position == null) {
         return LocationResult(latLng: def, outcome: LocationOutcome.error);
       }
       return LocationResult(
         latLng: LatLng(position.latitude, position.longitude),
         outcome: LocationOutcome.ok,
+        capturedAt: position.timestamp,
       );
     } on PermissionDeniedException {
       return LocationResult(latLng: def, outcome: LocationOutcome.denied);
@@ -174,6 +190,45 @@ class LocationService {
       timeLimit: timeLimit,
       distanceFilter: distanceFilter,
     );
+  }
+
+  static bool isFreshFix(
+    Position position, {
+    required DateTime requestedAt,
+    required DateTime now,
+  }) =>
+      !position.timestamp.isBefore(requestedAt) &&
+      !position.timestamp.isAfter(now) &&
+      position.latitude.isFinite &&
+      position.latitude.abs() <= 90 &&
+      position.longitude.isFinite &&
+      position.longitude.abs() <= 180;
+
+  Future<Position?> _readFreshPosition(DateTime requestedAt) async {
+    for (final accuracy in [
+      kIsWeb ? LocationAccuracy.medium : LocationAccuracy.high,
+      LocationAccuracy.low,
+    ]) {
+      try {
+        final position = await Geolocator.getCurrentPosition(
+          locationSettings: _settings(
+            accuracy: accuracy,
+            timeLimit: Duration(seconds: kIsWeb ? 20 : 12),
+          ),
+        );
+        if (isFreshFix(position,
+            requestedAt: requestedAt, now: DateTime.now())) {
+          return position;
+        }
+      } on PermissionDeniedException {
+        rethrow;
+      } on LocationServiceDisabledException {
+        rethrow;
+      } catch (_) {
+        // A lower-accuracy current fix is still useful; cached fixes are not.
+      }
+    }
+    return null;
   }
 
   Future<Position?> _readPosition() async {
@@ -221,12 +276,22 @@ class LocationService {
 
   /// بث موقع ميداني مُرشَّح بالمسافة لتقليل الأحداث وكتابات Firestore.
   Stream<Position> track() {
-    return Geolocator.getPositionStream(
-      locationSettings: _settings(
-        accuracy: kIsWeb ? LocationAccuracy.medium : LocationAccuracy.high,
-        distanceFilter: 80,
-        maximumAge: kIsWeb ? const Duration(seconds: 30) : Duration.zero,
-      ),
+    return _track(kIsWeb ? const Duration(seconds: 30) : Duration.zero);
+  }
+
+  Stream<Position> trackFresh() {
+    final requestedAt = DateTime.now();
+    return _track(Duration.zero).where(
+      (position) =>
+          isFreshFix(position, requestedAt: requestedAt, now: DateTime.now()),
     );
   }
+
+  Stream<Position> _track(Duration maximumAge) => Geolocator.getPositionStream(
+        locationSettings: _settings(
+          accuracy: kIsWeb ? LocationAccuracy.medium : LocationAccuracy.high,
+          distanceFilter: 80,
+          maximumAge: maximumAge,
+        ),
+      );
 }

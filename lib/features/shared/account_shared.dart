@@ -604,11 +604,13 @@ class AccountActions {
     required LatLng? currentGeo,
     required String currentAddress,
     String title = 'تحديد عنوانك',
+    bool requireInZone = true,
   }) async {
     final picked = await pickAddressOnMap(
       context,
       initial: currentGeo,
       title: title,
+      requireInZone: requireInZone,
     );
     if (picked == null || !context.mounted) return false;
 

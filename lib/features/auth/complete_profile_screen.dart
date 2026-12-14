@@ -73,6 +73,7 @@ class _CompleteProfileScreenState extends State<CompleteProfileScreen> {
       context,
       initial: _geo,
       title: _addressPickerTitle,
+      requireInZone: widget.profile.role != UserRole.workshop,
     );
     if (picked == null || !mounted) return;
     setState(() {

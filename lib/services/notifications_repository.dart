@@ -2,6 +2,28 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:barrr/data/collections.dart';
 import 'package:barrr/models/app_notification.dart';
 
+/// إشعار الأدمن يبقى في القائمة 30 يوماً. إشعارات النظام الأخرى يوماً واحداً.
+bool isInboxNotificationVisible({
+  required String? type,
+  required String? jobId,
+  required DateTime? createdAt,
+  required DateTime now,
+  required bool jobClosed,
+}) {
+  final withinDay =
+      createdAt != null && now.difference(createdAt) <= NotificationsRepository.systemTtl;
+  final id = jobId?.trim() ?? '';
+  if (id.isNotEmpty) {
+    if (jobClosed) return withinDay;
+    return true;
+  }
+  if (type == 'admin') {
+    if (createdAt == null) return true;
+    return now.difference(createdAt) <= NotificationsRepository.adminTtl;
+  }
+  return withinDay;
+}
+
 class NotificationsRepository {
   NotificationsRepository({FirebaseFirestore? db})
       : _db = db ?? FirebaseFirestore.instance;
@@ -9,6 +31,7 @@ class NotificationsRepository {
   final FirebaseFirestore _db;
 
   static const systemTtl = Duration(hours: 24);
+  static const adminTtl = Duration(days: 30);
   static const _closedJobStatuses = {'completed', 'rated', 'cancelled'};
 
   CollectionReference<Map<String, dynamic>> get _col =>
@@ -47,17 +70,13 @@ class NotificationsRepository {
     final closedJobs = await _closedJobIds(jobIds);
 
     return list.where((n) {
-      final created = n.createdAt;
-      final withinTtl =
-          created != null && now.difference(created) <= systemTtl;
-      final jobId = n.jobId?.trim() ?? '';
-      if (jobId.isNotEmpty) {
-        // طلب مفتوح: يظهر. طلب منتهٍ: يبقى حتى 24 ساعة فقط (مثل إشعار الإكمال).
-        if (closedJobs.contains(jobId)) return withinTtl;
-        return true;
-      }
-      // نظامية / بلا طلب: صلاحية 24 ساعة.
-      return withinTtl;
+      return isInboxNotificationVisible(
+        type: n.type,
+        jobId: n.jobId,
+        createdAt: n.createdAt,
+        now: now,
+        jobClosed: closedJobs.contains(n.jobId?.trim() ?? ''),
+      );
     }).toList(growable: false);
   }
 

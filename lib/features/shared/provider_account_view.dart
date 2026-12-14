@@ -137,6 +137,7 @@ class _ProviderAccountViewState extends State<ProviderAccountView> {
       currentGeo: initial,
       currentAddress: me.address,
       title: widget.addressPickerTitle,
+      requireInZone: me.role != UserRole.workshop,
     );
     if (mounted) setState(() => _savingAddress = false);
   }

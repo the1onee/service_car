@@ -6,6 +6,7 @@ import 'package:barrr/core/app_svg_icons.dart';
 import 'package:barrr/core/user_error.dart';
 import 'package:barrr/core/strings.dart';
 import 'package:barrr/core/theme.dart';
+import 'package:barrr/features/customer/customer_search_wait.dart';
 import 'package:barrr/features/shared/field_ui.dart';
 import 'package:barrr/models/job.dart';
 import 'package:barrr/models/job_offer.dart';
@@ -26,21 +27,16 @@ class QuoteCompareList extends StatelessWidget {
     final wash = job.isWashOrder;
     final tow = job.isTowOrder;
     final tech = job.isTechnicianJob && !tow;
-    final emptyLabel = oil
-        ? 'بانتظار عروض ورش الزيوت…'
-        : wash
-            ? 'بانتظار عروض الغسيل…'
-            : tow
-                ? 'بانتظار عروض السطحة…'
-                : (tech ? 'بانتظار عروض الفنيين…' : 'بانتظار العروض');
     final pickLabel = (oil || wash || tow || tech) ? 'قبول الطلب' : 'قبول';
 
     return StreamBuilder<List<JobOffer>>(
+      key: ValueKey(job.id),
       stream: AppScope.of(context).jobs.watchJobQuotes(job.id),
       builder: (context, snap) {
+        if (snap.hasError) return const Text('تعذّر تحميل العروض.');
         final quotes = snap.data ?? const <JobOffer>[];
         if (quotes.isEmpty) {
-          return Text(emptyLabel);
+          return WaitingOffersHint(job: job);
         }
         final sorted = [...quotes]..sort((a, b) {
             // وكالات أصلية أولاً ثم الموثوقة ثم الباقي.

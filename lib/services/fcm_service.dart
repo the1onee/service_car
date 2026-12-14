@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:barrr/core/app_snackbar.dart';
 import 'package:barrr/core/app_sound.dart';
 import 'package:barrr/firebase_options.dart';
+import 'package:barrr/services/install_token_store.dart';
 import 'package:barrr/services/user_repository.dart';
 
 /// معالج الخلفية — يجب أن يكون دالة عليا ويُسجَّل قبل runApp.
@@ -59,6 +60,7 @@ class FcmService {
       final token = await messaging.getToken();
       if (token != null && token.isNotEmpty) {
         await _users.updateFcm(uid, token);
+        await InstallTokenStore.claim(uid);
       }
 
       await _tokenSub?.cancel();

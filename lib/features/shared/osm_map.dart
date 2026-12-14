@@ -14,6 +14,7 @@ class OsmMap extends StatefulWidget {
     this.mapController,
     this.onPositionChanged,
     this.onLocated,
+    this.locate,
     this.circles = const [],
     this.markers = const [],
     this.polylines = const [],
@@ -27,6 +28,7 @@ class OsmMap extends StatefulWidget {
   final MapController? mapController;
   final void Function(LatLng center)? onPositionChanged;
   final void Function(LatLng point)? onLocated;
+  final Future<LocationResult> Function()? locate;
   final List<CircleMarker> circles;
   final List<Marker> markers;
   final List<Polyline> polylines;
@@ -59,8 +61,8 @@ class _OsmMapState extends State<OsmMap> {
   Future<void> _goToMe() async {
     setState(() => _locating = true);
     final location = LocationService();
-    final result =
-        await location.currentWithStatus(fallback: widget.center);
+    final result = await (widget.locate?.call() ??
+        location.currentWithStatus(fallback: widget.center));
     if (!mounted) return;
     setState(() => _locating = false);
     if (result.outcome != LocationOutcome.ok) {
@@ -101,9 +103,13 @@ class _OsmMapState extends State<OsmMap> {
             initialCenter: widget.center,
             initialZoom: widget.zoom,
             interactionOptions: InteractionOptions(
-              flags: widget.interactive ? InteractiveFlag.all : InteractiveFlag.none,
+              flags: widget.interactive
+                  ? InteractiveFlag.all
+                  : InteractiveFlag.none,
             ),
-            onTap: widget.onTap == null ? null : (_, point) => widget.onTap!(point),
+            onTap: widget.onTap == null
+                ? null
+                : (_, point) => widget.onTap!(point),
             onPositionChanged: (pos, hasGesture) {
               // أثناء السحب لا نُبلّغ الأب (يتجنّب setState المتكرر).
               // عند انتهاء الحركة hasGesture=false فنُرسل المركز النهائي.

@@ -57,6 +57,19 @@ class _LiveCustomerJobPage extends StatelessWidget {
     return StreamBuilder<Job?>(
       stream: AppScope.of(context).jobs.watchJob(job.id),
       builder: (context, snap) {
+        if (snap.hasError ||
+            (snap.connectionState != ConnectionState.waiting && !snap.hasData)) {
+          return Scaffold(
+            appBar: AppBar(title: const Text('تفاصيل الطلب')),
+            body: Center(
+              child: Text(
+                snap.hasError
+                    ? 'تعذّر تحميل الطلب.'
+                    : 'لم يعد هذا الطلب متاحاً.',
+              ),
+            ),
+          );
+        }
         final live = snap.data ?? job;
         if (!jobIsOpen(live)) {
           return JobDetailScreen(job: live, profile: profile);

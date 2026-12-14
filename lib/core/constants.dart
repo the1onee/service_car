@@ -20,8 +20,6 @@ class AppConstants {
   static const maxProvidersPerQuery = 200;
   /// أقصى عدد مرشحين نهائيين يُرسلون للعميل في جولة واحدة.
   static const maxCandidatesPerDispatch = 50;
-  /// أقصى عمر لموقع الفني الميداني قبل استبعاده من التوزيع.
-  static const maxTechnicianGeoAge = Duration(hours: 2);
   /// إعادة كتابة الموقع حتى مع ثبات الحركة (نبضة توزيع).
   static const geoHeartbeatInterval = Duration(minutes: 5);
   static const minServiceAmount = 3000.0;

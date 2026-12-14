@@ -869,6 +869,34 @@ service cloud.firestore {
       allow list: if isSuperAdmin();
     }
 
+    // معرّف التثبيت عشوائي وخاص بالجهاز. لا يقرأ الضيوف السجل ولا يحذفونه.
+    function installTokenShape() {
+      let data = request.resource.data;
+      return data.keys().hasOnly(
+          ['token', 'updatedAt', 'platform', 'claimedUid', 'claimedAt'])
+        && data.token is string
+        && data.token.size() > 20
+        && data.token.size() < 4096
+        && data.platform is string
+        && data.platform.size() > 0
+        && data.platform.size() < 32
+        && data.updatedAt == request.time
+        && (
+          (!('claimedUid' in data) && !('claimedAt' in data))
+          || (signedIn() && data.claimedUid == request.auth.uid
+            && data.claimedAt == request.time)
+        );
+    }
+    match /installTokens/{id} {
+      allow create: if id.size() >= 16 && id.size() <= 64 && installTokenShape();
+      allow update: if id.size() >= 16 && id.size() <= 64 && installTokenShape()
+        && (!('claimedUid' in resource.data)
+          || ('claimedUid' in request.resource.data
+            && (resource.data.claimedUid == request.auth.uid
+              || resource.data.token == request.resource.data.token)));
+      allow read, delete: if false;
+    }
+
     // توكن FCM منفصل عن users حتى لا يُكشف لمن يقرأ ملفات المزوّدين. السيرفر يقرأ عبر Admin SDK.
     match /userTokens/{uid} {
       allow get, delete: if isUser(uid);

@@ -24,6 +24,7 @@ class AppUser {
     this.isOnline = false,
     this.geo,
     this.geoUpdatedAt,
+    this.geoCapturedAt,
     this.serviceIds = const [],
     this.vehicleTypeIds = const [],
     this.specialtyId = '',
@@ -46,33 +47,44 @@ class AppUser {
   final String name;
   final String phone;
   final String address;
+
   /// رابط صورة الملف الشخصي (Cloudinary).
   final String photoUrl;
+
   /// رقم البطاقة الوطنية / هوية — اختياري.
   final String idCard;
   final double ratingAvg;
   final int ratingCount;
   final bool isOnline;
   final GeoPoint? geo;
+
   /// آخر تحديث GPS/موقع — للفنيين الميدانيين.
   final DateTime? geoUpdatedAt;
+  final DateTime? geoCapturedAt;
   final List<String> serviceIds;
+
   /// أنواع السيارات التي يستطيع الفني العمل عليها (صالون، باص…).
   final List<String> vehicleTypeIds;
+
   /// معرّف الاختصاص من كتالوج الأدمن.
   final String specialtyId;
+
   /// اختصاص الورشة (نص معروض).
   final String specialtyAr;
+
   /// عمليات مهمة تقدّمها الورشة.
   final String workshopOps;
+
   /// مدينة الورشة (basra, baghdad…).
   final String cityId;
   final String cityNameAr;
+
   /// وكالة أصلية أو موثوقة — لورش الزيوت فقط.
   final OilWorkshopTier? oilWorkshopTier;
   final bool verified;
   final VerificationStatus verificationStatus;
   final double walletBalance;
+
   /// نسبة عمولة ورشة القطع (٥ تعني ٥٪). يحدّدها الأدمن عند التسجيل.
   final double commissionPercent;
 
@@ -98,12 +110,16 @@ class AppUser {
   /// فني ميداني (غسيل / سطحة / صيانة…) يعتمد على GPS لا عنوان ثابت.
   bool get usesLiveLocation => isTechnician;
 
-  /// موقع GPS صالح للتوزيع (موجود، وليس قديماً جداً إن وُجد طابع زمني).
-  bool get hasFreshLiveGeo {
-    if (geo == null) return false;
-    final at = geoUpdatedAt;
-    if (at == null) return true;
-    return DateTime.now().difference(at) <= AppConstants.maxTechnicianGeoAge;
+  // Saved technician locations don't expire, including legacy points without a
+  // timestamp. Timestamps only decide whether a replacement is newer.
+  bool get hasSavedLiveGeo => geo != null;
+  bool get hasFreshLiveGeo => hasSavedLiveGeo;
+  DateTime? get savedGeoOrder =>
+      geo == null ? null : geoCapturedAt ?? geoUpdatedAt;
+
+  bool isNewerGeoFix(DateTime capturedAt) {
+    final previous = savedGeoOrder;
+    return previous == null || capturedAt.isAfter(previous);
   }
 
   /// يظهر بعد الدخول مرة واحدة حتى يُكمل الاسم (والعنوان للورش/العميل).
@@ -161,6 +177,8 @@ class AppUser {
         'geo': geo,
         if (geoUpdatedAt != null)
           'geoUpdatedAt': Timestamp.fromDate(geoUpdatedAt!),
+        if (geoCapturedAt != null)
+          'geoCapturedAt': Timestamp.fromDate(geoCapturedAt!),
         'serviceIds': serviceIds,
         'vehicleTypeIds': vehicleTypeIds,
         'specialtyId': specialtyId,
@@ -214,6 +232,7 @@ class AppUser {
       isOnline: d['isOnline'] == true,
       geo: d['geo'] as GeoPoint?,
       geoUpdatedAt: _readDateTime(d['geoUpdatedAt']),
+      geoCapturedAt: _readDateTime(d['geoCapturedAt']),
       serviceIds: List<String>.from(d['serviceIds'] as List? ?? const []),
       vehicleTypeIds:
           List<String>.from(d['vehicleTypeIds'] as List? ?? const []),
@@ -277,6 +296,7 @@ class AppUser {
     bool? isOnline,
     GeoPoint? geo,
     DateTime? geoUpdatedAt,
+    DateTime? geoCapturedAt,
     List<String>? serviceIds,
     List<String>? vehicleTypeIds,
     String? specialtyId,
@@ -303,6 +323,7 @@ class AppUser {
       isOnline: isOnline ?? this.isOnline,
       geo: geo ?? this.geo,
       geoUpdatedAt: geoUpdatedAt ?? this.geoUpdatedAt,
+      geoCapturedAt: geoCapturedAt ?? this.geoCapturedAt,
       serviceIds: serviceIds ?? this.serviceIds,
       vehicleTypeIds: vehicleTypeIds ?? this.vehicleTypeIds,
       specialtyId: specialtyId ?? this.specialtyId,
