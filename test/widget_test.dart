@@ -20,6 +20,11 @@ void main() {
       ),
     );
     expect(find.text(AppStrings.appName), findsOneWidget);
+
+    // Loading the bundled Arabic fonts can schedule a relayout on Linux.
+    // Drain that frame and unmount the text before the test binding tears down.
+    await tester.pumpAndSettle();
+    await tester.pumpWidget(const SizedBox.shrink());
   });
 
   group('service catalog', () {
