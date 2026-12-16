@@ -137,8 +137,8 @@ bool _legacyShowInTechnicianRequest({
   required ServiceProviderKind providerKind,
   required bool isEmergency,
 }) {
-  const excluded = {'parts', 'wash', 'oil', 'paint'};
-  const fieldIds = {'technician', 'battery', 'brakes', 'spark', 'ac'};
+  const excluded = {'parts', 'wash', 'oil', 'paint', 'battery'};
+  const fieldIds = {'technician', 'brakes', 'spark', 'ac'};
   if (excluded.contains(id)) return false;
   if (isEmergency) return false;
   if (providerKind == ServiceProviderKind.partsShop) return false;

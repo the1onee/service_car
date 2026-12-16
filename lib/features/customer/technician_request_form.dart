@@ -64,6 +64,7 @@ class _TechnicianRequestFormState extends State<TechnicianRequestForm> {
   var _pickingImage = false;
   var _submitting = false;
   var _seededSelection = false;
+  List<ServiceItem> _latestServices = const [];
 
   @override
   void initState() {
@@ -91,20 +92,27 @@ class _TechnicianRequestFormState extends State<TechnicianRequestForm> {
     return specific.isNotEmpty ? specific : filtered;
   }
 
-  void _ensureDefaults(List<ServiceItem> services, List<VehicleType> vehicles) {
+  /// نوع المركبة فقط يُملأ تلقائياً. نوع الفني يبقى فارغاً حتى يختاره الزبون.
+  void _ensureDefaults(List<VehicleType> vehicles) {
     if (_seededSelection) return;
-    if (services.isEmpty && vehicles.isEmpty) return;
+    if (vehicles.isEmpty) return;
     _seededSelection = true;
-    final nextService = _selected ?? (services.isNotEmpty ? services.first : null);
-    final nextVehicle =
-        _vehicleType ?? (vehicles.isNotEmpty ? vehicles.first : null);
+    final nextVehicle = _vehicleType ?? vehicles.first;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       setState(() {
-        _selected ??= nextService;
         _vehicleType ??= nextVehicle;
       });
     });
+  }
+
+  ServiceItem? _serviceIn(List<ServiceItem> services) {
+    final id = _selected?.id;
+    if (id == null) return null;
+    for (final s in services) {
+      if (s.id == id) return s;
+    }
+    return null;
   }
 
   bool _pointInZone(LatLng p) => requestPointInZone(p, widget.zone);
@@ -152,7 +160,7 @@ class _TechnicianRequestFormState extends State<TechnicianRequestForm> {
 
   Future<void> _submit() async {
     if (_submitting) return;
-    final service = _selected;
+    final service = _serviceIn(_techServices(_latestServices));
     final vehicleType = _vehicleType;
     if (service == null) {
       AppSnackBar.showError(context, 'اختر نوع الخدمة أو العطل');
@@ -260,11 +268,12 @@ class _TechnicianRequestFormState extends State<TechnicianRequestForm> {
                         ? seedServices
                         : serviceSnap.data!;
                     final services = _techServices(rawServices);
+                    _latestServices = rawServices;
                     final vehicles = (vehicleSnap.data == null ||
                             vehicleSnap.data!.isEmpty)
                         ? seedVehicleTypes
                         : vehicleSnap.data!;
-                    _ensureDefaults(services, vehicles);
+                    _ensureDefaults(vehicles);
 
                     if (serviceSnap.connectionState ==
                             ConnectionState.waiting &&
@@ -319,6 +328,14 @@ class _TechnicianRequestFormState extends State<TechnicianRequestForm> {
                                           }
                                         }
                                       },
+                                    ),
+                                    const SizedBox(height: 8),
+                                    const Text(
+                                      'لن يُرسل الطلب حتى تختار نوع الفني. لا يُختار نوع تلقائياً.',
+                                      style: TextStyle(
+                                        color: AppColors.inkSoft,
+                                        fontSize: 12,
+                                      ),
                                     ),
                                   ],
                                 ),
@@ -451,8 +468,8 @@ class _TechnicianRequestFormState extends State<TechnicianRequestForm> {
                         const SizedBox(height: 22),
                         RequestSubmitButton(
                           submitting: _submitting,
-                          enabled:
-                              services.isNotEmpty && vehicles.isNotEmpty,
+                          enabled: _serviceIn(services) != null &&
+                              vehicles.isNotEmpty,
                           label: 'إرسال الطلب للفنيين القريبين',
                           icon: Icons.bolt,
                           onPressed: _submit,
