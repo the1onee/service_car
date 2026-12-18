@@ -789,6 +789,8 @@ service cloud.firestore {
         return isOwner(resource.data.userId)
           && request.resource.data.userId == resource.data.userId
           && request.resource.data.userRole == resource.data.userRole
+          && request.resource.data.get('userName', '') == resource.data.get('userName', '')
+          && request.resource.data.get('userPhone', '') == resource.data.get('userPhone', '')
           && request.resource.data.subject == resource.data.subject
           && request.resource.data.body == resource.data.body
           && request.resource.data.status in ['open', 'closed']

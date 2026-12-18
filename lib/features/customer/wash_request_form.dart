@@ -147,19 +147,11 @@ class _WashRequestFormState extends State<WashRequestForm> {
     });
   }
 
-  ServiceItem _resolveWashService(List<ServiceItem> raw) {
+  ServiceItem? _resolveWashService(List<ServiceItem> raw) {
     for (final s in raw) {
       if (s.id == 'wash' && s.active) return s;
     }
-    return seedServices.firstWhere(
-      (s) => s.id == 'wash',
-      orElse: () => const ServiceItem(
-        id: 'wash',
-        titleAr: Job.washServiceTitle,
-        category: 'عناية',
-        providerKind: ServiceProviderKind.mobile,
-      ),
-    );
+    return null;
   }
 
   Future<void> _submit(ServiceItem washService) async {
@@ -397,13 +389,16 @@ class _WashRequestFormState extends State<WashRequestForm> {
                         const SizedBox(height: 18),
                         RequestPhoneCard(controller: _phone, step: 4),
                         const SizedBox(height: 18),
-                        RequestSubmitButton(
-                          submitting: _submitting,
-                          enabled: vehicles.isNotEmpty,
-                          label: 'إرسال الطلب لأقرب فني غسيل',
-                          icon: Icons.local_car_wash,
-                          onPressed: () => _submit(washService),
-                        ),
+                        if (washService == null)
+                          const Text('خدمة الغسيل غير متاحة.')
+                        else
+                          RequestSubmitButton(
+                            submitting: _submitting,
+                            enabled: vehicles.isNotEmpty,
+                            label: 'إرسال الطلب لأقرب فني غسيل',
+                            icon: Icons.local_car_wash,
+                            onPressed: () => _submit(washService),
+                          ),
                       ],
                     );
                   },

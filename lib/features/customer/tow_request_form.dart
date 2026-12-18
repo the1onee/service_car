@@ -119,20 +119,11 @@ class _TowRequestFormState extends State<TowRequestForm> {
     });
   }
 
-  ServiceItem _resolveTowService(List<ServiceItem> raw) {
+  ServiceItem? _resolveTowService(List<ServiceItem> raw) {
     for (final s in raw) {
       if (s.id == 'towing' && s.active) return s;
     }
-    return seedServices.firstWhere(
-      (s) => s.id == 'towing',
-      orElse: () => const ServiceItem(
-        id: 'towing',
-        titleAr: 'سطحة ومساعدة على الطريق',
-        category: 'طوارئ',
-        providerKind: ServiceProviderKind.mobile,
-        isEmergency: false,
-      ),
-    );
+    return null;
   }
 
   Future<void> _submit(ServiceItem towService) async {
@@ -251,13 +242,16 @@ class _TowRequestFormState extends State<TowRequestForm> {
                         const SizedBox(height: 18),
                         RequestPhoneCard(controller: _phone),
                         const SizedBox(height: 14),
-                        RequestSubmitButton(
-                          submitting: _submitting,
-                          enabled: vehicles.isNotEmpty,
-                          label: 'إرسال الطلب لأقرب سطحة متاحة',
-                          icon: Icons.bolt,
-                          onPressed: () => _submit(towService),
-                        ),
+                        if (towService == null)
+                          const Text('خدمة السطحة غير متاحة.')
+                        else
+                          RequestSubmitButton(
+                            submitting: _submitting,
+                            enabled: vehicles.isNotEmpty,
+                            label: 'إرسال الطلب لأقرب سطحة متاحة',
+                            icon: Icons.bolt,
+                            onPressed: () => _submit(towService),
+                          ),
                       ],
                     );
                   },

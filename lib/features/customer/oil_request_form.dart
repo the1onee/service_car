@@ -154,19 +154,11 @@ class _OilRequestFormState extends State<OilRequestForm> {
     });
   }
 
-  ServiceItem _resolveOilService(List<ServiceItem> raw) {
+  ServiceItem? _resolveOilService(List<ServiceItem> raw) {
     for (final s in raw) {
       if (s.id == 'oil' && s.active) return s;
     }
-    return seedServices.firstWhere(
-      (s) => s.id == 'oil',
-      orElse: () => const ServiceItem(
-        id: 'oil',
-        titleAr: 'خدمة الزيوت',
-        category: 'صيانة',
-        providerKind: ServiceProviderKind.mobile,
-      ),
-    );
+    return null;
   }
 
   Future<void> _submit(ServiceItem oilService) async {
@@ -580,13 +572,16 @@ class _OilRequestFormState extends State<OilRequestForm> {
                         const SizedBox(height: 18),
                         RequestPhoneCard(controller: _phone, step: 4),
                         const SizedBox(height: 18),
-                        RequestSubmitButton(
-                          submitting: _submitting,
-                          enabled: vehicles.isNotEmpty && oils.isNotEmpty,
-                          label: 'إرسال الطلب لأقرب فني زيوت',
-                          icon: Icons.oil_barrel,
-                          onPressed: () => _submit(oilService),
-                        ),
+                        if (oilService == null)
+                          const Text('خدمة الزيوت غير متاحة.')
+                        else
+                          RequestSubmitButton(
+                            submitting: _submitting,
+                            enabled: vehicles.isNotEmpty && oils.isNotEmpty,
+                            label: 'إرسال الطلب لأقرب فني زيوت',
+                            icon: Icons.oil_barrel,
+                            onPressed: () => _submit(oilService),
+                          ),
                       ],
                     );
                       },

@@ -653,10 +653,6 @@ class _CustomerHomeState extends State<CustomerHome> {
     final parts = items.cast<ServiceItem?>().firstWhere(
           (s) => s?.id == 'parts',
           orElse: () => null,
-        ) ??
-        seedServices.cast<ServiceItem?>().firstWhere(
-          (s) => s?.id == 'parts',
-          orElse: () => null,
         );
     if (parts == null || !mounted) return;
     await _onLandingService(parts);

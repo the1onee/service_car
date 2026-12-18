@@ -67,10 +67,7 @@ class _CustomerLandingState extends State<CustomerLanding> {
     final byId = {for (final s in all) s.id: s};
     final out = <ServiceItem>[];
     for (final id in order) {
-      final s = byId[id] ?? seedServices.cast<ServiceItem?>().firstWhere(
-            (x) => x?.id == id,
-            orElse: () => null,
-          );
+      final s = byId[id];
       if (s != null) out.add(s);
     }
     return out;

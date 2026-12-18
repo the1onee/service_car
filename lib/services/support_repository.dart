@@ -39,6 +39,8 @@ class SupportRepository {
       'body': text,
       'userId': user.id,
       'userRole': user.role.name,
+      'userName': user.name.trim(),
+      'userPhone': user.phone.trim(),
       'status': 'open',
       'messages': [
         {
