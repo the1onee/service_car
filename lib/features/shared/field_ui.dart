@@ -61,12 +61,16 @@ class FieldShell extends StatelessWidget {
     required this.onTab,
     required this.items,
     required this.body,
+    this.customerBar = false,
   });
 
   final int tab;
   final ValueChanged<int> onTab;
   final List<FieldNavItem> items;
   final Widget body;
+
+  /// شريط العميل فقط. الأدوار الأخرى تبقى على الشكل السابق.
+  final bool customerBar;
 
   @override
   Widget build(BuildContext context) {
@@ -75,7 +79,9 @@ class FieldShell extends StatelessWidget {
     return Scaffold(
       backgroundColor: theme.scaffoldBackgroundColor,
       body: body,
-      bottomNavigationBar: DecoratedBox(
+      bottomNavigationBar: customerBar
+          ? _customerBar(theme)
+          : DecoratedBox(
         decoration: BoxDecoration(
           color: theme.colorScheme.surface,
           border: Border(
@@ -88,43 +94,84 @@ class FieldShell extends StatelessWidget {
           top: false,
           child: SizedBox(
             height: 64,
-            child: Row(
-              children: [
-                for (var i = 0; i < items.length; i++)
-                  Expanded(
-                    child: InkWell(
-                      onTap: () => onTab(i),
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Icon(
-                            items[i].icon,
-                            size: 22,
+            child: _navRow(pill: false),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _customerBar(ThemeData theme) {
+    final dark = theme.brightness == Brightness.dark;
+    return Material(
+      color: dark ? theme.colorScheme.surface : Colors.white,
+      elevation: 16,
+      shadowColor: AppColors.slate.withValues(alpha: 0.14),
+      surfaceTintColor: Colors.transparent,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+      ),
+      child: SafeArea(
+        top: false,
+        child: SizedBox(
+          height: 72,
+          child: _navRow(pill: true),
+        ),
+      ),
+    );
+  }
+
+  Widget _navRow({required bool pill}) {
+    return Row(
+      children: [
+        for (var i = 0; i < items.length; i++)
+          Expanded(
+            child: InkWell(
+              onTap: () => onTab(i),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  AnimatedContainer(
+                    duration: const Duration(milliseconds: 180),
+                    padding: EdgeInsets.symmetric(
+                      horizontal: pill ? 14 : 0,
+                      vertical: pill ? 6 : 0,
+                    ),
+                    decoration: BoxDecoration(
+                      color: pill && tab == i
+                          ? AppColors.amberTint
+                          : Colors.transparent,
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                    child: Column(
+                      children: [
+                        Icon(
+                          items[i].icon,
+                          size: 22,
+                          color: tab == i
+                              ? AppColors.amberDeep
+                              : AppColors.inkSoft,
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          items[i].label,
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight:
+                                tab == i ? FontWeight.w700 : FontWeight.w500,
                             color: tab == i
                                 ? AppColors.amberDeep
                                 : AppColors.inkSoft,
                           ),
-                          const SizedBox(height: 4),
-                          Text(
-                            items[i].label,
-                            style: TextStyle(
-                              fontSize: 11,
-                              fontWeight:
-                                  tab == i ? FontWeight.w700 : FontWeight.w500,
-                              color: tab == i
-                                  ? AppColors.amberDeep
-                                  : AppColors.inkSoft,
-                            ),
-                          ),
-                        ],
-                      ),
+                        ),
+                      ],
                     ),
                   ),
-              ],
+                ],
+              ),
             ),
           ),
-        ),
-      ),
+      ],
     );
   }
 }
@@ -385,12 +432,10 @@ class _ProviderActiveSwitchState extends State<ProviderActiveSwitch> {
   @override
   Widget build(BuildContext context) {
     final me = widget.user;
-    // الورش دائماً نشطة بعد التسجيل — الزر للفنيين فقط.
-    if (me.isWorkshop || me.isOilWorkshop || me.isPaintShop) {
-      return const SizedBox.shrink();
-    }
     final online = me.isOnline;
-    final ready = online && me.canReceiveJobs && me.hasSavedLiveGeo;
+    final needsLiveGeo = me.usesLiveLocation;
+    final ready =
+        online && me.canReceiveJobs && (!needsLiveGeo || me.hasSavedLiveGeo);
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -688,6 +733,7 @@ class AccountHeader extends StatelessWidget {
 Future<void> signOutFrom(BuildContext context) async {
   final scope = AppScope.of(context);
   final uid = scope.auth.currentUid;
+  await scope.fcm.clearSession();
   if (uid != null && uid.isNotEmpty) {
     try {
       await scope.users.clearPushSession(uid);
@@ -1004,14 +1050,17 @@ class _ProviderContactBlockState extends State<ProviderContactBlock> {
   Widget build(BuildContext context) {
     final job = widget.job;
     final id = (job.technicianId ?? '').trim();
-    if (id.isEmpty || job.isPartsOrder || !job.locationRevealed) {
+    // قطع الغيار: يظهر هاتف الورشة فور التعيين (حتى قبل locationRevealed).
+    final partsReady = job.isPartsOrder && id.isNotEmpty;
+    if (id.isEmpty || (!partsReady && !job.locationRevealed)) {
       return const SizedBox.shrink();
     }
     final phone = _phone.trim();
     final point = job.displayLocation;
-    final hasPoint = point.latitude != 0 || point.longitude != 0;
+    final hasPoint = !job.isPartsOrder &&
+        (point.latitude != 0 || point.longitude != 0);
     final name = (job.technicianName ?? '').trim().isEmpty
-        ? 'المزوّد'
+        ? (job.isPartsOrder ? 'الورشة' : 'المزوّد')
         : job.technicianName!.trim();
     final body = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1029,16 +1078,27 @@ class _ProviderContactBlockState extends State<ProviderContactBlock> {
         ),
         _PhoneActions(
           phone: phone,
-          whatsAppText: jobLocationWhatsAppText(job),
+          whatsAppText: job.isPartsOrder
+              ? _partsWhatsAppText(job)
+              : jobLocationWhatsAppText(job),
           mapsLat: hasPoint ? point.latitude : null,
           mapsLng: hasPoint ? point.longitude : null,
-          whatsAppLabel: 'واتساب الموقع',
+          whatsAppLabel: job.isPartsOrder ? 'واتساب الورشة' : 'واتساب الموقع',
         ),
       ],
     );
     if (!widget.framed) return body;
     return FieldCard(child: body);
   }
+}
+
+String _partsWhatsAppText(Job job) {
+  final lines = <String>['طلب قطع غيار'];
+  final part = job.partName.trim();
+  if (part.isNotEmpty) lines.add('القطعة: $part');
+  final car = job.carSummary.trim();
+  if (car.isNotEmpty) lines.add('السيارة: $car');
+  return lines.join('\n');
 }
 
 /// عنوان التوصيل للورشة المعيّنة. الطلبات القديمة بلا عنوان منسوخ تُقرأ من ملف العميل.

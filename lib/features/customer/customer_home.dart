@@ -15,12 +15,12 @@ import 'package:barrr/features/customer/customer_landing.dart';
 import 'package:barrr/features/customer/customer_request_map.dart';
 import 'package:barrr/features/customer/customer_ledger_page.dart';
 import 'package:barrr/features/customer/customer_account_page.dart';
-import 'package:barrr/features/customer/job_status_panel.dart';
 import 'package:barrr/features/customer/parts_order_screen.dart';
 import 'package:barrr/features/customer/technician_request_form.dart';
 import 'package:barrr/features/customer/oil_request_form.dart';
 import 'package:barrr/features/customer/tow_request_form.dart';
 import 'package:barrr/features/customer/wash_request_form.dart';
+import 'package:barrr/features/jobs/job_detail_screen.dart';
 import 'package:barrr/features/jobs/orders_screen.dart';
 import 'package:barrr/features/shared/field_ui.dart';
 import 'package:barrr/features/warranty/warranties_screen.dart';
@@ -70,6 +70,8 @@ class _CustomerHomeState extends State<CustomerHome> {
   var _homeSurface = 0;
   VoidCallback? _fcmFocusListener;
   FcmService? _fcm;
+  final _openQuoteJobs = <String>{};
+  var _quoteFocusGeneration = 0;
 
   @override
   void didChangeDependencies() {
@@ -92,8 +94,63 @@ class _CustomerHomeState extends State<CustomerHome> {
       scope.fcm.focusJobId.value = null;
     };
     scope.fcm.focusJobId.addListener(_fcmFocusListener!);
+    scope.fcm.requestFocus.addListener(_onQuoteFocus);
     _fcmFocusListener!();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _startDeferred());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _onQuoteFocus();
+      _startDeferred();
+    });
+  }
+
+  void _onQuoteFocus() {
+    if (!mounted) return;
+    final fcm = _fcm!;
+    final request = fcm.requestFocus.value;
+    if (request == null || request.type != 'customerQuote') return;
+    fcm.requestFocus.value = null;
+    if (!request.fromTap || _openQuoteJobs.contains(request.jobId)) return;
+    final generation = ++_quoteFocusGeneration;
+    unawaited(_openQuoteJob(request.jobId, generation));
+  }
+
+  Future<void> _openQuoteJob(String id, int generation) async {
+    final scope = AppScope.of(context);
+    final uid = widget.profile.id;
+    Job? job;
+    var networkError = false;
+    try {
+      // Unlike the home panel's active-job stream, this lookup cannot select
+      // a newer order when the customer has several open at the same time.
+      job = await scope.jobs
+          .watchJob(id)
+          .timeout(const Duration(seconds: 6))
+          .firstWhere((job) => job != null);
+    } on FirebaseException catch (error) {
+      networkError = error.code != 'permission-denied';
+    } on TimeoutException {
+      networkError = true;
+    } catch (_) {
+      networkError = true;
+    }
+    if (!mounted || generation != _quoteFocusGeneration ||
+        scope.auth.currentUid != uid) {
+      return;
+    }
+    if (job == null || job.id != id || job.customerId != uid) {
+      AppSnackBar.showInfo(
+        context,
+        networkError
+            ? 'تعذّر تحميل الطلب الآن. تحقق من اتصالك وحاول مجدداً.'
+            : 'هذا الطلب غير متاح لحسابك.',
+      );
+      return;
+    }
+    _openQuoteJobs.add(id);
+    try {
+      await openJobDetail(context, job, widget.profile, showOffersFirst: true);
+    } finally {
+      _openQuoteJobs.remove(id);
+    }
   }
 
   void _startDeferred() {
@@ -121,8 +178,10 @@ class _CustomerHomeState extends State<CustomerHome> {
   }
 
   Stream<List<Job>> _ensureRecentJobs() {
-    return _recentJobsStream ??=
-        AppScope.of(context).jobs.watchRecentForCustomer(widget.profile.id);
+    return _recentJobsStream ??= AppScope.of(context)
+        .jobs
+        .watchRecentForCustomer(widget.profile.id)
+        .asBroadcastStream();
   }
 
   Stream<Job?> _ensureActiveJob() {
@@ -157,6 +216,7 @@ class _CustomerHomeState extends State<CustomerHome> {
 
   @override
   void dispose() {
+    _fcm?.requestFocus.removeListener(_onQuoteFocus);
     if (_fcmFocusListener != null) {
       _fcm?.focusJobId.removeListener(_fcmFocusListener!);
     }
@@ -405,9 +465,9 @@ class _CustomerHomeState extends State<CustomerHome> {
       child: FieldShell(
       tab: _tab,
       onTab: _onTab,
+      customerBar: true,
       items: const [
-        FieldNavItem(
-            icon: Icons.home_repair_service_outlined, label: 'الرئيسية'),
+        FieldNavItem(icon: Icons.home_rounded, label: 'الرئيسية'),
         FieldNavItem(icon: Icons.assignment_outlined, label: 'الطلبات'),
         FieldNavItem(
             icon: Icons.account_balance_wallet_outlined, label: 'المحفظة'),
@@ -460,7 +520,7 @@ class _CustomerHomeState extends State<CustomerHome> {
     });
   }
 
-  /// تبويب الخريطة فقط يستمع للطلب النشط — لا يعيد بناء باقي التبويبات.
+  /// الرئيسية تبقى ظاهرة بعد الطلب. النماذج فقط تستبدلها أثناء التعبئة.
   Widget _homeTab({
     required Stream<Job?> active,
     required Stream<List<Job>> recent,
@@ -469,13 +529,13 @@ class _CustomerHomeState extends State<CustomerHome> {
       stream: active,
       builder: (context, snap) {
         final job = snap.data;
+        if (job != null) _watchTimeout(job, context);
         final techForm = _composing && _entryId == 'technician';
         final oilForm = _composing && _entryId == 'oil';
         final towForm = _composing && _entryId == 'towing';
         final washForm = _composing && _entryId == 'wash';
         final dedicatedForm = techForm || oilForm || towForm || washForm;
-        final showMap =
-            (job != null && !job.isPartsOrder) || (_composing && !dedicatedForm);
+        final showMap = _composing && !dedicatedForm;
         if (showMap && _homeSurface != 1) {
           _homeSurface = 1;
           _dropCatalogStreams();
@@ -486,23 +546,6 @@ class _CustomerHomeState extends State<CustomerHome> {
         final catalog = _ensureServices();
         final vehicles = _ensureVehicleTypes();
         final oils = _ensureOilTypes();
-        // طلبات القطع بلا نافذة زمنية؛ لا تُحبَس الواجهة على لوحة الطلب.
-        if (job != null && !job.isPartsOrder) {
-          _watchTimeout(job, context);
-          if (_composing) {
-            WidgetsBinding.instance.addPostFrameCallback((_) {
-              if (mounted && _composing) {
-                setState(() => _composing = false);
-              }
-            });
-          }
-          return _mapBody(
-            job,
-            _zone,
-            services: catalog,
-            vehicles: vehicles,
-          );
-        }
         void clearCompose() => setState(() {
               _dropCatalogStreams();
               _composing = false;
@@ -571,14 +614,6 @@ class _CustomerHomeState extends State<CustomerHome> {
             showBack: true,
           );
         }
-        // طلب قطع نشط: لوحة الطلب فقط — بدون الرئيسية أسفلها.
-        if (job != null && job.isPartsOrder) {
-          return CustomerJobPanel(
-            job: job,
-            me: widget.profile,
-            fullscreen: true,
-          );
-        }
         return CustomerLanding(
           profile: widget.profile,
           city: _zone?.nameAr,
@@ -587,6 +622,9 @@ class _CustomerHomeState extends State<CustomerHome> {
           recentJobs: recent,
           onServiceTap: _onLandingService,
           onEmergencyTap: _onPartsHero,
+          onOpenJob: (job) =>
+              openJobDetail(context, job, widget.profile),
+          onOpenOrders: () => _onTab(1),
           onOpenWarranties: () {
             Navigator.of(context).push(
               softPageRoute<void>(
@@ -609,11 +647,12 @@ class _CustomerHomeState extends State<CustomerHome> {
     final started = DateTime.now();
     if (mounted) {
       setState(() {
-        _servicesStream =
-            AppScope.of(context).users.watchServices();
+        // الكتالوج حيّ عبر اللقطات؛ إعادة إنشاء الستريم تُظهر البذور ثم تخفي
+        // الخدمات المتوقفة في السيرفر (مثل فني سيارات).
         _recentJobsStream = AppScope.of(context)
             .jobs
-            .watchRecentForCustomer(widget.profile.id);
+            .watchRecentForCustomer(widget.profile.id)
+            .asBroadcastStream();
       });
     }
     const minSpin = Duration(milliseconds: 700);

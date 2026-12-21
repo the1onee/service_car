@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:barrr/core/app_scope.dart';
 import 'package:barrr/features/admin/admin_home.dart';
@@ -46,8 +48,13 @@ class _RoleHomeState extends State<RoleHome> {
     final profile = widget.profile;
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted) return;
-      scope.fcm.init(profile.id);
-      // الورش تُفعَّل أونلاين فور الدخول (عكس الفنيين).
+      unawaited(scope.fcm.init(
+        profile.id,
+        provider: profile.isTechnician ||
+            profile.isWorkshop ||
+            profile.isOilWorkshop ||
+            profile.isPaintShop,
+      ));
       if (profile.isWorkshop ||
           profile.isOilWorkshop ||
           profile.isPaintShop) {

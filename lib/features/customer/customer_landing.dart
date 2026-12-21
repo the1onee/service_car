@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:barrr/core/theme.dart';
 import 'package:barrr/data/service_catalog.dart';
 import 'package:barrr/features/notifications/notifications_screen.dart';
+import 'package:barrr/features/jobs/job_present.dart';
 import 'package:barrr/features/shared/field_ui.dart';
 import 'package:barrr/features/warranty/warranty_form.dart';
 import 'package:barrr/models/app_user.dart';
@@ -19,6 +20,8 @@ class CustomerLanding extends StatefulWidget {
     required this.recentJobs,
     required this.onServiceTap,
     required this.onEmergencyTap,
+    required this.onOpenJob,
+    required this.onOpenOrders,
     required this.onOpenWarranties,
     required this.onRefresh,
   });
@@ -30,6 +33,8 @@ class CustomerLanding extends StatefulWidget {
   final Stream<List<Job>> recentJobs;
   final ValueChanged<ServiceItem> onServiceTap;
   final VoidCallback onEmergencyTap;
+  final ValueChanged<Job> onOpenJob;
+  final VoidCallback onOpenOrders;
   final VoidCallback onOpenWarranties;
   final Future<void> Function() onRefresh;
 
@@ -41,6 +46,7 @@ class _CustomerLandingState extends State<CustomerLanding> {
 
   final _search = TextEditingController();
   String _query = '';
+  List<ServiceItem>? _catalog;
 
   @override
   void dispose() {
@@ -203,9 +209,10 @@ class _CustomerLandingState extends State<CustomerLanding> {
               stream: widget.services,
               builder: (context, snap) {
                 final loaded = snap.data;
-                final all = (loaded == null || loaded.isEmpty)
-                    ? seedServices
-                    : loaded;
+                if (loaded != null && loaded.isNotEmpty) {
+                  _catalog = loaded;
+                }
+                final all = _catalog ?? seedServices;
                 final core = _filtered(_coreServices(all));
 
                 return RefreshIndicator(
@@ -277,7 +284,25 @@ class _CustomerLandingState extends State<CustomerLanding> {
                         ),
                       ],
                     ),
-                    const SizedBox(height: 12),
+                    const SizedBox(height: 14),
+                    StreamBuilder<List<Job>>(
+                      stream: widget.recentJobs,
+                      builder: (context, jobSnap) {
+                        final current = (jobSnap.data ?? const <Job>[])
+                            .where(jobShowsOnCustomerHome)
+                            .toList();
+                        if (current.isEmpty) return const SizedBox.shrink();
+                        return Padding(
+                          padding: const EdgeInsets.only(bottom: 14),
+                          child: _AcceptedOrderCard(
+                            job: current.first,
+                            others: current.length - 1,
+                            onOpen: () => widget.onOpenJob(current.first),
+                            onOpenOrders: widget.onOpenOrders,
+                          ),
+                        );
+                      },
+                    ),
                     Container(
                       height: 52,
                       padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -432,15 +457,23 @@ class _CustomerLandingState extends State<CustomerLanding> {
                         ],
                       ),
                     ),
-                    const SizedBox(height: 20),
+                    const SizedBox(height: 22),
                     const Text(
                       'الخدمات',
                       style: TextStyle(
-                        fontWeight: FontWeight.w700,
-                        fontSize: 17,
+                        fontWeight: FontWeight.w800,
+                        fontSize: 18,
                       ),
                     ),
-                    const SizedBox(height: 8),
+                    const SizedBox(height: 2),
+                    const Text(
+                      'اختر الخدمة وابدأ طلباً جديداً',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        color: AppColors.inkSoft,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
                     if (core.isEmpty)
                       const Padding(
                         padding: EdgeInsets.all(24),
@@ -568,6 +601,197 @@ class _CustomerLandingState extends State<CustomerLanding> {
   }
 }
 
+class _AcceptedOrderCard extends StatelessWidget {
+  const _AcceptedOrderCard({
+    required this.job,
+    required this.others,
+    required this.onOpen,
+    required this.onOpenOrders,
+  });
+
+  final Job job;
+  final int others;
+  final VoidCallback onOpen;
+  final VoidCallback onOpenOrders;
+
+  String get _title {
+    if (job.isWashOrder) return job.washDisplayTitle;
+    if (job.isOilOrder) return job.oilDisplayTitle;
+    final part = job.partName.trim();
+    if (part.isNotEmpty) return part;
+    final service = job.serviceTitle?.trim() ?? '';
+    return service.isEmpty ? 'طلبك' : service;
+  }
+
+  String get _status => switch (job.status) {
+        JobStatus.dispatching || JobStatus.offerPending => 'بانتظار العروض',
+        JobStatus.comparing => 'قارن العروض',
+        JobStatus.noTechnician => 'بانتظار توفر خدمة',
+        JobStatus.quoted => 'تم قبول العرض',
+        JobStatus.providerQueued => 'بانتظار دور المزوّد',
+        JobStatus.enRoute => 'في الطريق إليك',
+        JobStatus.arrived => 'المزوّد وصل',
+        JobStatus.finalQuote => 'بانتظار تأكيدك',
+        JobStatus.inProgress => 'قيد التنفيذ',
+        _ => 'طلبك جارٍ',
+      };
+
+  String get _place {
+    final raw = job.deliveryAddress.trim().isNotEmpty
+        ? job.deliveryAddress.trim()
+        : (job.pickupLabel.trim().isNotEmpty
+            ? job.pickupLabel.trim()
+            : job.landmark.trim());
+    if (raw.isEmpty) return '';
+    final short = raw.split(RegExp(r'[،,]')).take(2).join('، ');
+    return short.length > 42 ? '${short.substring(0, 42)}…' : short;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final place = _place;
+    final price = job.billAmount;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Material(
+          color: Colors.white,
+          elevation: 0,
+          borderRadius: BorderRadius.circular(20),
+          child: InkWell(
+            onTap: onOpen,
+            borderRadius: BorderRadius.circular(20),
+            child: Ink(
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(
+                  color: AppColors.amber.withValues(alpha: 0.55),
+                ),
+                boxShadow: [
+                  BoxShadow(
+                    color: AppColors.amberDeep.withValues(alpha: 0.12),
+                    blurRadius: 18,
+                    offset: const Offset(0, 8),
+                  ),
+                ],
+              ),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 3,
+                          ),
+                          decoration: BoxDecoration(
+                            color: AppColors.amberTint,
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: const Text(
+                            'طلبك الحالي',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w800,
+                              color: AppColors.amberDeep,
+                            ),
+                          ),
+                        ),
+                        const Spacer(),
+                        const Icon(
+                          Icons.arrow_back_ios_new,
+                          size: 15,
+                          color: AppColors.inkSoft,
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    Text(
+                      _title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 17,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.ink,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      _status,
+                      style: const TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.amberDeep,
+                      ),
+                    ),
+                    if (price > 0 || place.isNotEmpty) ...[
+                      const SizedBox(height: 10),
+                      Row(
+                        children: [
+                          if (price > 0)
+                            Text(
+                              formatIqd(price),
+                              style: const TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w800,
+                                color: AppColors.ink,
+                              ),
+                            ),
+                          if (price > 0 && place.isNotEmpty)
+                            const Padding(
+                              padding: EdgeInsets.symmetric(horizontal: 8),
+                              child: Text(
+                                '·',
+                                style: TextStyle(color: AppColors.inkSoft),
+                              ),
+                            ),
+                          if (place.isNotEmpty)
+                            Expanded(
+                              child: Text(
+                                place,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 12.5,
+                                  color: AppColors.inkSoft,
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+        if (others > 0)
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: TextButton(
+              onPressed: onOpenOrders,
+              style: TextButton.styleFrom(
+                foregroundColor: AppColors.ink,
+                visualDensity: VisualDensity.compact,
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+              ),
+              child: Text(
+                others == 1
+                    ? 'وطلب آخر في الطلبات'
+                    : 'و$others طلبات أخرى في الطلبات',
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
 class _ServicesGrid extends StatelessWidget {
   const _ServicesGrid({
     required this.items,
@@ -654,16 +878,18 @@ class _ServiceTile extends StatelessWidget {
         borderRadius: BorderRadius.circular(18),
         child: Container(
           padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(18),
-            boxShadow: [
-              BoxShadow(
-                color: ink.withValues(alpha: 0.10),
-                blurRadius: 14,
-                offset: const Offset(0, 6),
-              ),
-            ],
-          ),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: AppColors.outline),
+              boxShadow: [
+                BoxShadow(
+                  color: ink.withValues(alpha: 0.08),
+                  blurRadius: 14,
+                  offset: const Offset(0, 6),
+                ),
+              ],
+            ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [

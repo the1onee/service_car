@@ -9,6 +9,7 @@ class AppNotification {
     this.userId,
     this.type,
     this.jobId,
+    this.offerId,
     this.read = false,
   });
 
@@ -19,6 +20,7 @@ class AppNotification {
   final String? userId;
   final String? type;
   final String? jobId;
+  final String? offerId;
   final bool read;
 
   factory AppNotification.fromDoc(DocumentSnapshot<Map<String, dynamic>> doc) {
@@ -30,6 +32,7 @@ class AppNotification {
       userId: d['userId'] as String?,
       type: d['type'] as String?,
       jobId: d['jobId'] as String?,
+      offerId: d['offerId'] as String?,
       read: d['read'] == true,
       createdAt: (d['createdAt'] as Timestamp?)?.toDate() ??
           (d['sentAt'] as Timestamp?)?.toDate(),

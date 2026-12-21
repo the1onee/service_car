@@ -7,6 +7,10 @@ bool jobIsClosed(Job job) => job.status == JobStatus.cancelled;
 
 bool jobIsOpen(Job job) => !jobIsDone(job) && !jobIsClosed(job);
 
+/// طلب يظهر على رئيسية العميل: انتظار العروض أو التنفيذ الجاري.
+bool jobShowsOnCustomerHome(Job job) =>
+    jobIsOpen(job) || job.status == JobStatus.noTechnician;
+
 /// طلب مُسند يمنع ظهور عروض جديدة للفني الميداني.
 bool jobBlocksIncomingOffers(Job? job) {
   if (job == null) return false;

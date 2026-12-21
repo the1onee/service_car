@@ -29,7 +29,12 @@ class FanniApp extends StatelessWidget {
   final _settings = SettingsRepository();
   final _messengerKey = GlobalKey<ScaffoldMessengerState>();
   late final _dispatch = DispatchService(_jobs);
-  late final _fcm = FcmService(_users, messengerKey: _messengerKey);
+  late final _fcm = FcmService(
+    _users,
+    messengerKey: _messengerKey,
+    jobs: _jobs,
+    dispatch: _dispatch,
+  );
 
   @override
   Widget build(BuildContext context) {

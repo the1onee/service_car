@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:barrr/core/app_scope.dart';
 import 'package:barrr/core/app_snackbar.dart';
@@ -15,6 +16,303 @@ import 'package:barrr/features/shared/field_ui.dart';
 import 'package:barrr/features/technician/tech_job_details.dart';
 import 'package:barrr/models/job.dart';
 import 'package:barrr/models/job_offer.dart';
+import 'package:barrr/services/fcm_service.dart';
+import 'package:barrr/services/job_repository.dart';
+
+typedef _OfferRequest = ({
+  String jobId,
+  String? offerId,
+  bool fromTap,
+  bool fromNotification,
+});
+
+/// Resolves push and Firestore arrivals through the same provider UI entry.
+class ProviderOfferFocus with WidgetsBindingObserver {
+  ProviderOfferFocus({
+    required this.context,
+    required this.providerId,
+    required this.fcm,
+    required this.jobs,
+    required this.canOpen,
+    required this.onOpen,
+    this.onInteractionEnded,
+  }) {
+    WidgetsBinding.instance.addObserver(this);
+    fcm.requestFocus.addListener(_readRequest);
+    _readRequest();
+  }
+
+  final BuildContext context;
+  final String providerId;
+  final FcmService fcm;
+  final JobRepository jobs;
+  final bool Function() canOpen;
+  final void Function(JobOffer offer, bool fromTap) onOpen;
+  final VoidCallback? onInteractionEnded;
+  final _startedAt = DateTime.now();
+  final _seen = <String>{};
+  final _presented = <String>{};
+  final _offers = <String, JobOffer>{};
+  final _dismissed = <String>{};
+  final _interactions = <String, JobOffer>{};
+  JobOffer? _outsideFeed;
+  ({String id, int revision})? focus;
+  var _focusRevision = 0;
+  _OfferRequest? _pending;
+  JobOffer? _fetched;
+  Timer? _noIdTimer;
+  var _generation = 0;
+  var _lookupStarted = false;
+  var _lookupDone = false;
+  var _lookupFailed = false;
+  var _unavailable = false;
+  var _deferredNotified = false;
+  var _recheckWhenReady = false;
+  var _scheduled = false;
+  var _disposed = false;
+
+  bool get _inForeground {
+    final state = WidgetsBinding.instance.lifecycleState;
+    return state == null || state == AppLifecycleState.resumed;
+  }
+
+  bool isAvailable(JobOffer offer) =>
+      offer.technicianId == providerId &&
+      offer.status == OfferStatus.pending &&
+      offer.expiresAt.isAfter(DateTime.now());
+
+  void markPresented(String id) => _presented.add(id);
+
+  bool get isInteracting => _interactions.isNotEmpty;
+
+  List<JobOffer> get visibleOffers => {
+        ..._offers,
+        if (_outsideFeed case final offer?) offer.id: offer,
+        ..._interactions,
+      }.values.where((offer) {
+        return !_dismissed.contains(offer.id) &&
+            (_interactions.containsKey(offer.id) || isAvailable(offer));
+      }).toList();
+
+  void dismiss(String id) {
+    _dismissed.add(id);
+    markPresented(id);
+    if (_outsideFeed?.id == id) _outsideFeed = null;
+  }
+
+  void setInteracting(String id, bool interacting) {
+    if (_disposed) return;
+    if (interacting) {
+      final offer = _offers[id] ?? _outsideFeed;
+      if (offer != null && offer.id == id) _interactions[id] = offer;
+      markPresented(id);
+    } else if (_interactions.remove(id) != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!_disposed && context.mounted) onInteractionEnded?.call();
+      });
+      WidgetsBinding.instance.ensureVisualUpdate();
+      retry();
+    }
+  }
+
+  void updateOffers(List<JobOffer> offers) {
+    _offers
+      ..clear()
+      ..addEntries(offers.where(isAvailable).map((o) => MapEntry(o.id, o)));
+    if (offers.any((offer) => offer.id == _outsideFeed?.id)) _outsideFeed = null;
+    JobOffer? arrival;
+    for (final offer in offers) {
+      final isNew = _seen.add(offer.id);
+      final createdAt = offer.createdAt;
+      // Only treat offers created since mounting as arrivals; a late server
+      // snapshot may populate an empty initial cache with old offers.
+      if (!isNew ||
+          !_inForeground ||
+          !isAvailable(offer) ||
+          createdAt == null ||
+          createdAt.isBefore(_startedAt) ||
+          createdAt.isAfter(DateTime.now())) {
+        continue;
+      }
+      if (arrival == null || createdAt.isAfter(arrival.createdAt!)) {
+        arrival = offer;
+      }
+    }
+    if (arrival != null &&
+        _pending == null &&
+        defaultTargetPlatform != TargetPlatform.android) {
+      _setRequest((
+        jobId: arrival.jobId,
+        offerId: arrival.id,
+        fromTap: false,
+        fromNotification: false,
+      ));
+    }
+    retry();
+  }
+
+  void _readRequest() {
+    final value = fcm.requestFocus.value;
+    if (value == null || value.type != 'offer') return;
+    fcm.requestFocus.value = null;
+    if (value.jobId.isEmpty ||
+        (!value.fromTap &&
+            (value.offerId == null || _pending?.fromTap == true))) {
+      return;
+    }
+    _setRequest((
+      jobId: value.jobId,
+      offerId: value.offerId,
+      fromTap: value.fromTap,
+      fromNotification: true,
+    ));
+  }
+
+  void _setRequest(_OfferRequest request) {
+    if (request == _pending ||
+        (!request.fromTap && _presented.contains(request.offerId))) {
+      return;
+    }
+    _noIdTimer?.cancel();
+    _generation++;
+    _pending = request;
+    _fetched = null;
+    _lookupStarted = false;
+    _lookupDone = false;
+    _lookupFailed = false;
+    _unavailable = false;
+    _deferredNotified = false;
+    _recheckWhenReady = false;
+    if (request.offerId == null) {
+      _noIdTimer = Timer(const Duration(seconds: 5), () {
+        _unavailable = true;
+        retry();
+      });
+    }
+    retry();
+  }
+
+  void retry() {
+    if (_disposed || _scheduled || _pending == null) return;
+    _scheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _scheduled = false;
+      if (!_disposed && context.mounted) _resolve();
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) retry();
+  }
+
+  void _resolve() {
+    final request = _pending;
+    if (request == null || !_inForeground) return;
+    final id = request.offerId;
+    // A delayed notification can still match an old cached pending document.
+    // New arrivals observed in the live feed can use the streamed offer.
+    if (request.fromNotification && id != null && !_lookupDone) {
+      _startLookup(id);
+      return;
+    }
+    final matching = id == null
+        ? _offers.values.where((o) => o.jobId == request.jobId).toList()
+        : null;
+    final offer = id == null
+        ? (matching!.length == 1 ? matching.single : null)
+        : request.fromNotification
+            ? _fetched
+            : _offers[id] ?? _fetched;
+    if (offer != null &&
+        (id == null || offer.id == id) &&
+        offer.jobId == request.jobId &&
+        isAvailable(offer)) {
+      if (!request.fromTap && _presented.contains(offer.id)) {
+        _clear();
+        return;
+      }
+      if (isInteracting || !canOpen()) {
+        _recheckWhenReady = _lookupDone;
+        if (request.fromTap && !_deferredNotified) {
+          _deferredNotified = true;
+          AppSnackBar.showInfo(
+            context,
+            'الطلب بانتظارك. سيظهر عندما تنهي الإجراء الحالي إذا بقي متاحاً.',
+          );
+        }
+        return;
+      }
+      if (_recheckWhenReady && id != null) {
+        _recheckWhenReady = false;
+        _lookupDone = false;
+        _lookupStarted = false;
+        _startLookup(id);
+        return;
+      }
+      final route = ModalRoute.of(context);
+      if (route != null && !route.isCurrent) {
+        if (!request.fromTap) return;
+        Navigator.of(context).popUntil((candidate) => candidate == route);
+      }
+      _clear();
+      markPresented(offer.id);
+      _dismissed.remove(offer.id);
+      if (!_offers.containsKey(offer.id)) _outsideFeed = offer;
+      focus = (id: offer.id, revision: ++_focusRevision);
+      onOpen(offer, request.fromTap);
+    } else if (_unavailable || _lookupFailed || offer != null) {
+      _clear();
+      if (request.fromTap) {
+        AppSnackBar.showInfo(
+          context,
+          _lookupFailed
+              ? 'تعذّر تحميل الطلب الآن. تحقق من اتصالك وحاول مجدداً.'
+              : 'لم يعد هذا الطلب متاحاً لك؛ ربما انتهت مهلته أو أُسند إلى مزوّد آخر.',
+        );
+      }
+    } else if (id != null) {
+      _startLookup(id);
+    }
+  }
+
+  void _startLookup(String id) {
+    if (_lookupStarted) return;
+    _lookupStarted = true;
+    unawaited(_lookup(_generation, id));
+  }
+
+  Future<void> _lookup(int generation, String id) async {
+    JobOffer? offer;
+    var failed = false;
+    try {
+      offer = await jobs.getPendingOfferById(id).timeout(
+        const Duration(seconds: 8),
+      );
+    } catch (_) {
+      failed = true;
+    }
+    if (_disposed || _pending == null || generation != _generation) return;
+    _fetched = offer;
+    _lookupDone = true;
+    _lookupFailed = failed;
+    _unavailable = offer == null;
+    retry();
+  }
+
+  void _clear() {
+    _noIdTimer?.cancel();
+    _pending = null;
+  }
+
+  void dispose() {
+    _disposed = true;
+    _clear();
+    fcm.requestFocus.removeListener(_readRequest);
+    WidgetsBinding.instance.removeObserver(this);
+  }
+}
 
 /// طابور عروض واردة لمزوّد الخدمة (فني / ورشة زيوت / …).
 ///
@@ -27,10 +325,14 @@ class OfferOverlay extends StatefulWidget {
     required this.providerName,
     required this.onSoftDismiss,
     required this.onConsumed,
+    this.onInteractionChanged,
+    this.focus,
   });
 
   final List<JobOffer> offers;
   final String providerName;
+  final ({String id, int revision})? focus;
+  final void Function(String id, bool interacting)? onInteractionChanged;
 
   /// إبعاد مؤقت (زر صريح) بدون رفض نهائي.
   final ValueChanged<String> onSoftDismiss;
@@ -49,7 +351,14 @@ class _OfferOverlayState extends State<OfferOverlay> {
   @override
   void initState() {
     super.initState();
-    _page = PageController();
+    _currentPage = _indexOf(widget.focus?.id, widget.offers) ?? 0;
+    _page = PageController(initialPage: _currentPage);
+  }
+
+  int? _indexOf(String? id, List<JobOffer> offers) {
+    if (id == null) return null;
+    final index = offers.indexWhere((offer) => offer.id == id);
+    return index < 0 ? null : index;
   }
 
   @override
@@ -66,29 +375,25 @@ class _OfferOverlayState extends State<OfferOverlay> {
       return;
     }
 
-    final maxIdx = widget.offers.length - 1;
-    final fromController = _page.hasClients && _page.page != null
-        ? _page.page!.round()
-        : _currentPage;
-    final safeIdx = fromController.clamp(0, maxIdx);
-
-    if (safeIdx != _currentPage) {
-      _currentPage = safeIdx;
-    }
-
-    if (_page.hasClients &&
-        (_page.page == null || _page.page!.round() != safeIdx)) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted || !_page.hasClients) return;
-        final again = safeIdx.clamp(0, widget.offers.length - 1);
-        if (_page.page?.round() != again) {
-          _page.jumpToPage(again);
-        }
-        if (_currentPage != again) {
-          setState(() => _currentPage = again);
-        }
-      });
-    }
+    final previous = oldWidget.offers.isEmpty
+        ? null
+        : oldWidget.offers[
+                _currentPage.clamp(0, oldWidget.offers.length - 1)]
+            .id;
+    final requested = widget.focus != oldWidget.focus ? widget.focus?.id : null;
+    final id = requested ?? previous;
+    final target = _indexOf(id, widget.offers) ??
+        _currentPage.clamp(0, widget.offers.length - 1);
+    if (target == _currentPage) return;
+    _currentPage = target;
+    final focus = widget.focus;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_page.hasClients || widget.focus != focus) return;
+      if (widget.offers.isEmpty) return;
+      final index = _indexOf(id, widget.offers) ??
+          target.clamp(0, widget.offers.length - 1);
+      _page.jumpToPage(index);
+    });
   }
 
   void _goTo(int index) {
@@ -152,6 +457,10 @@ class _OfferOverlayState extends State<OfferOverlay> {
                     controller: _page,
                     physics: const BouncingScrollPhysics(),
                     itemCount: offers.length,
+                    findChildIndexCallback: (key) =>
+                        key is ValueKey<String>
+                            ? _indexOf(key.value, offers)
+                            : null,
                     onPageChanged: (i) => setState(() => _currentPage = i),
                     itemBuilder: (context, i) {
                       final offer = offers[i];
@@ -163,6 +472,8 @@ class _OfferOverlayState extends State<OfferOverlay> {
                         providerName: widget.providerName,
                         onSoftDismiss: () => widget.onSoftDismiss(offer.id),
                         onConsumed: () => widget.onConsumed(offer.id),
+                        onInteractionChanged: (active) =>
+                            widget.onInteractionChanged?.call(offer.id, active),
                       );
                     },
                   ),
@@ -282,6 +593,7 @@ class _OfferCard extends StatefulWidget {
     required this.providerName,
     required this.onSoftDismiss,
     required this.onConsumed,
+    required this.onInteractionChanged,
   });
 
   final JobOffer offer;
@@ -290,6 +602,7 @@ class _OfferCard extends StatefulWidget {
   final String providerName;
   final VoidCallback onSoftDismiss;
   final VoidCallback onConsumed;
+  final ValueChanged<bool> onInteractionChanged;
 
   @override
   State<_OfferCard> createState() => _OfferCardState();
@@ -301,7 +614,9 @@ class _OfferCardState extends State<_OfferCard> {
   void Function()? _stopLostWatch;
   var _watching = false;
   final _price = TextEditingController();
+  final _priceFocus = FocusNode();
   bool _busy = false;
+  bool _lost = false;
   String? _error;
   late final bool _openEnded;
 
@@ -316,7 +631,8 @@ class _OfferCardState extends State<_OfferCard> {
       technicianId: widget.offer.technicianId,
       onLost: () {
         if (!mounted) return;
-        widget.onConsumed();
+        _lost = true;
+        if (!_busy) widget.onConsumed();
       },
     );
   }
@@ -324,6 +640,8 @@ class _OfferCardState extends State<_OfferCard> {
   @override
   void initState() {
     super.initState();
+    _priceFocus.addListener(_reportInteraction);
+    _price.addListener(_reportInteraction);
     _openEnded = widget.offer.isOpenEnded;
     _left = widget.offer.remainingSeconds();
     if (_openEnded) return;
@@ -338,11 +656,21 @@ class _OfferCardState extends State<_OfferCard> {
   void dispose() {
     _stopLostWatch?.call();
     _timer?.cancel();
+    _priceFocus.dispose();
     _price.dispose();
+    widget.onInteractionChanged(false);
     super.dispose();
   }
 
+  void _reportInteraction() => widget.onInteractionChanged(
+        _busy || _priceFocus.hasFocus || _price.text.trim().isNotEmpty,
+      );
+
   Future<void> _accept() async {
+    if (_lost || !widget.offer.expiresAt.isAfter(DateTime.now())) {
+      widget.onConsumed();
+      return;
+    }
     final parsed = double.tryParse(_price.text.replaceAll(',', '').trim());
     final amountError = AppConstants.serviceAmountError(parsed);
     if (amountError != null || parsed == null) {
@@ -353,26 +681,48 @@ class _OfferCardState extends State<_OfferCard> {
       _busy = true;
       _error = null;
     });
-    final ok = await AppScope.of(context).dispatch.acceptOffer(
-          offerId: widget.offer.id,
-          technicianId: widget.offer.technicianId,
-          technicianName: widget.providerName,
-          initialPrice: parsed,
-        );
-    if (!mounted) return;
-    if (!ok) {
+    _reportInteraction();
+    try {
+      final ok = await AppScope.of(context).dispatch.acceptOffer(
+            offerId: widget.offer.id,
+            technicianId: widget.offer.technicianId,
+            technicianName: widget.providerName,
+            initialPrice: parsed,
+          );
+      if (!mounted) return;
+      if (!ok) {
+        AppSnackBar.showInfo(context, 'فاتك الطلب أو انتهت المهلة.');
+      } else {
+        AppSnackBar.showSuccess(context, 'تم إرسال عرضك للعميل');
+        AppSoundService.playOfferPenguin();
+      }
+      widget.onConsumed();
+    } catch (_) {
+      if (!mounted) return;
+      if (_lost) widget.onConsumed();
       setState(() {
         _busy = false;
-        _error = _openEnded
-            ? 'تعذر إرسال العرض. قد يكون العميل قبل عرضاً آخر.'
-            : 'فاتك الطلب أو انتهت المهلة.';
+        _error = 'تعذر إرسال العرض. حاول مجدداً.';
       });
-      widget.onConsumed();
-      return;
+      _reportInteraction();
     }
-    AppSnackBar.showSuccess(context, 'تم إرسال عرضك للعميل');
-    AppSoundService.playOfferPenguin();
-    widget.onConsumed();
+  }
+
+  Future<void> _reject() async {
+    setState(() => _busy = true);
+    _reportInteraction();
+    try {
+      await AppScope.of(context).jobs.rejectOffer(widget.offer.id);
+      if (mounted) widget.onConsumed();
+    } catch (_) {
+      if (!mounted) return;
+      if (_lost) widget.onConsumed();
+      setState(() {
+        _busy = false;
+        _error = 'تعذّر الاعتذار عن الطلب. حاول مجدداً.';
+      });
+      _reportInteraction();
+    }
   }
 
   @override
@@ -540,6 +890,7 @@ class _OfferCardState extends State<_OfferCard> {
                   const SizedBox(height: 12),
                   TextField(
                     controller: _price,
+                    focusNode: _priceFocus,
                     keyboardType: TextInputType.number,
                     inputFormatters: const [IqdThousandsFormatter()],
                     decoration: const InputDecoration(
@@ -572,14 +923,7 @@ class _OfferCardState extends State<_OfferCard> {
                   ),
                   const SizedBox(height: 8),
                   OutlinedButton(
-                    onPressed: _busy
-                        ? null
-                        : () async {
-                            await AppScope.of(context)
-                                .jobs
-                                .rejectOffer(offer.id);
-                            widget.onConsumed();
-                          },
+                    onPressed: _busy ? null : _reject,
                     style: OutlinedButton.styleFrom(
                       minimumSize: const Size(0, 44),
                       foregroundColor: oil ? AppColors.danger : null,

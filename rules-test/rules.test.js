@@ -90,6 +90,35 @@ describe('Firestore rules', () => {
     }));
   });
 
+  it('only accepts private, bounded activity tokens for a distributed offer and its provider', async () => {
+    await seed({
+      'users/tech': { role: 'technician' },
+      'users/shop': { role: 'workshop' },
+      'users/customer': { role: 'customer' },
+      'users/admin': { role: 'admin', adminLevel: 'super' },
+      'jobs/job': { customerId: 'customer', offerIds: ['assigned'] },
+      'jobOffers/assigned': { jobId: 'job', technicianId: 'tech', status: 'pending' },
+      'jobOffers/unlisted': { jobId: 'job', technicianId: 'tech', status: 'pending' },
+    });
+    const ref = (uid, path) => doc(testEnv.authenticatedContext(uid).firestore(), path);
+    const token = 'ab'.repeat(32);
+    const device = { token: 'device-token', updatedAt: serverTimestamp() };
+    const assigned = 'providerLiveActivities/assigned';
+    await assertSucceeds(setDoc(ref('tech', 'userTokens/tech'), { ...device, liveActivityToken: token }));
+    await assertFails(getDoc(ref('admin', 'userTokens/tech')));
+    await assertFails(setDoc(ref('tech', 'userTokens/tech'), { ...device, liveActivityToken: 'invalid' }));
+    await assertFails(setDoc(ref('tech', 'userTokens/tech'), { ...device, androidOverlay: 'true' }));
+    await assertFails(setDoc(ref('customer', 'userTokens/customer'), { ...device, androidOverlay: true }));
+    await assertSucceeds(setDoc(ref('customer', 'userTokens/customer'), device));
+
+    await assertFails(setDoc(ref('shop', assigned), { providerId: 'shop', token }));
+    await assertFails(setDoc(ref('tech', 'providerLiveActivities/unlisted'), { providerId: 'tech', token }));
+    await assertSucceeds(setDoc(ref('tech', assigned), { providerId: 'tech', token }));
+    await assertFails(updateDoc(ref('tech', assigned), { providerId: 'shop' }));
+    await assertFails(updateDoc(ref('tech', assigned), { token: '00'.repeat(257) }));
+    await assertFails(getDoc(ref('admin', assigned)));
+  });
+
   it('super admin can read and write any user doc', async () => {
     await seed({
       'users/admin1': {

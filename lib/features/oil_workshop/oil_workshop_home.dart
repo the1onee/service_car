@@ -48,8 +48,8 @@ class _OilWorkshopHomeState extends State<OilWorkshopHome>
   StreamSubscription? _acceptedJobsSub;
   Timer? _geoHeartbeat;
   late final ValueNotifier<LatLng> _meNotifier;
-  List<JobOffer> _liveOffers = const [];
-  final Set<String> _closedOffers = {};
+  ProviderOfferFocus? _offerFocus;
+  List<JobOffer> get _liveOffers => _offerFocus?.visibleOffers ?? const [];
   final _knownAcceptedIds = <String>{};
   var _acceptedWatchPrimed = false;
   CityZone? _zone;
@@ -95,37 +95,43 @@ class _OilWorkshopHomeState extends State<OilWorkshopHome>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    ModalRoute.isCurrentOf(context);
+    _offerFocus?.retry();
     final scope = AppScope.of(context);
     final uid = widget.profile.id;
     _userStream ??= scope.users.watch(uid);
     if (_booted) return;
     _booted = true;
+    final focus = _offerFocus = ProviderOfferFocus(
+      context: context,
+      providerId: uid,
+      fcm: scope.fcm,
+      jobs: scope.jobs,
+      // Oil workshops can still quote during a visit; don't replace a draft
+      // or submission already on screen.
+      canOpen: () => true,
+      onOpen: (_, __) => setState(() {
+        _showOfferQueue = true;
+        _tab = 0;
+      }),
+      onInteractionEnded: _refreshOfferQueue,
+    );
     _offersSub = scope.jobs.watchPendingOffers(uid).listen((offers) {
       if (!mounted) return;
-      final live =
-          offers.where((o) => !_closedOffers.contains(o.id)).toList();
-      setState(() {
-        _liveOffers = live;
-        if (live.isEmpty) {
-          _showOfferQueue = false;
-        } else if (!_showOfferQueue) {
-          // الورشة: بدون قفل انشغال — تظهر العروض حتى مع طلب نشط.
-          _showOfferQueue = true;
-          _tab = 0;
-        }
-      });
-    });
+      focus.updateOffers(offers);
+      _refreshOfferQueue();
+    }, onError: (_) {});
     _fcm = scope.fcm;
     _fcmFocusListener = () {
       final id = scope.fcm.focusJobId.value;
       if (id == null || id.isEmpty || !mounted) return;
-      setState(() {
-        _tab = 0;
-        if (_liveOffers.isNotEmpty) _showOfferQueue = true;
-      });
+      setState(() => _tab = 0);
       scope.fcm.focusJobId.value = null;
     };
     scope.fcm.focusJobId.addListener(_fcmFocusListener!);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _fcmFocusListener?.call();
+    });
     _acceptedJobsSub =
         scope.jobs.watchRecentForTechnician(widget.profile.id).listen(
       (jobs) {
@@ -158,8 +164,10 @@ class _OilWorkshopHomeState extends State<OilWorkshopHome>
         if (newly.isEmpty) return;
         unawaited(AppSoundService.playAcceptClient());
         setState(() {
-          _tab = 0;
-          _showOfferQueue = false;
+          if (!focus.isInteracting) {
+            _tab = 0;
+            _showOfferQueue = false;
+          }
         });
         AppSnackBar.showSuccess(
           context,
@@ -169,6 +177,17 @@ class _OilWorkshopHomeState extends State<OilWorkshopHome>
       onError: (_) {},
     );
     _boot();
+  }
+
+  void _refreshOfferQueue() {
+    setState(() {
+      if (_liveOffers.isEmpty) _showOfferQueue = false;
+    });
+  }
+
+  void _closeOffer(String id) {
+    _offerFocus!.dismiss(id);
+    _refreshOfferQueue();
   }
 
   Stream<List<Job>> _ensureRecentJobs() {
@@ -247,6 +266,7 @@ class _OilWorkshopHomeState extends State<OilWorkshopHome>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _offerFocus?.dispose();
     if (_fcmFocusListener != null) {
       _fcm?.focusJobId.removeListener(_fcmFocusListener!);
     }
@@ -303,18 +323,10 @@ class _OilWorkshopHomeState extends State<OilWorkshopHome>
           activeJobStream: activeJobStream!,
           liveOffers: _liveOffers,
           showOfferQueue: _showOfferQueue,
-          onSoftDismissOffer: (id) => setState(() {
-            _closedOffers.add(id);
-            _liveOffers =
-                _liveOffers.where((o) => o.id != id).toList(growable: false);
-            if (_liveOffers.isEmpty) _showOfferQueue = false;
-          }),
-          onConsumedOffer: (id) => setState(() {
-            _closedOffers.add(id);
-            _liveOffers =
-                _liveOffers.where((o) => o.id != id).toList(growable: false);
-            if (_liveOffers.isEmpty) _showOfferQueue = false;
-          }),
+          focusedOffer: _offerFocus!.focus,
+          onShowOffers: () => setState(() => _showOfferQueue = true),
+          onCloseOffer: _closeOffer,
+          onOfferInteraction: _offerFocus!.setInteracting,
           onLocated: (point) => _meNotifier.value = point,
         ),
     };
@@ -375,8 +387,10 @@ class _OilMapTab extends StatelessWidget {
     required this.activeJobStream,
     required this.liveOffers,
     required this.showOfferQueue,
-    required this.onSoftDismissOffer,
-    required this.onConsumedOffer,
+    required this.focusedOffer,
+    required this.onShowOffers,
+    required this.onCloseOffer,
+    required this.onOfferInteraction,
     required this.onLocated,
   });
 
@@ -388,8 +402,10 @@ class _OilMapTab extends StatelessWidget {
   final Stream<Job?> activeJobStream;
   final List<JobOffer> liveOffers;
   final bool showOfferQueue;
-  final ValueChanged<String> onSoftDismissOffer;
-  final ValueChanged<String> onConsumedOffer;
+  final ({String id, int revision})? focusedOffer;
+  final VoidCallback onShowOffers;
+  final ValueChanged<String> onCloseOffer;
+  final void Function(String, bool) onOfferInteraction;
   final ValueChanged<LatLng> onLocated;
 
   @override
@@ -495,6 +511,11 @@ class _OilMapTab extends StatelessWidget {
                                         fontSize: 12,
                                       ),
                                     ),
+                                    if (!showOfferQueue && liveOffers.isNotEmpty)
+                                      TextButton(
+                                        onPressed: onShowOffers,
+                                        child: const Text('عرض الطلبات الواردة'),
+                                      ),
                                   ],
                                 ),
                               ),
@@ -509,9 +530,11 @@ class _OilMapTab extends StatelessWidget {
                   Positioned.fill(
                     child: OfferOverlay(
                       offers: liveOffers,
+                      focus: focusedOffer,
                       providerName: me.name,
-                      onSoftDismiss: onSoftDismissOffer,
-                      onConsumed: onConsumedOffer,
+                      onSoftDismiss: onCloseOffer,
+                      onConsumed: onCloseOffer,
+                      onInteractionChanged: onOfferInteraction,
                     ),
                   ),
               ],

@@ -1,11 +1,51 @@
 import java.util.Properties
 import java.io.FileInputStream
+import javax.inject.Inject
 
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
     id("com.google.gms.google-services")
+}
+
+val firebaseSdkVersion = project(":firebase_core").property("FirebaseSDKVersion")
+dependencies {
+    implementation(platform("com.google.firebase:firebase-bom:$firebaseSdkVersion"))
+    implementation("com.google.firebase:firebase-messaging")
+    implementation("com.google.firebase:firebase-firestore")
+}
+
+abstract class AlertSoundResources : DefaultTask() {
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.NAME_ONLY)
+    abstract val sounds: ConfigurableFileCollection
+
+    @get:OutputDirectory
+    abstract val resources: DirectoryProperty
+
+    @get:Inject
+    abstract val files: FileSystemOperations
+
+    @TaskAction
+    fun generate() {
+        files.sync {
+            from(sounds)
+            into(resources.dir("raw"))
+        }
+    }
+}
+
+val alertSoundResources = tasks.register<AlertSoundResources>("generateAlertSoundResources") {
+    sounds.from(
+        rootProject.file("../assets/sounds/offer_penguin.wav"),
+        rootProject.file("../assets/sounds/accept_client.wav"),
+    )
+    resources.set(layout.buildDirectory.dir("generated/alertSoundResources"))
+}
+
+androidComponents.onVariants {
+    it.sources.res?.addGeneratedSourceDirectory(alertSoundResources, AlertSoundResources::resources)
 }
 
 val keystoreProperties = Properties()

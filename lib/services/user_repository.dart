@@ -99,15 +99,33 @@ class UserRepository {
   }
 
   /// التوكن في مجموعة منفصلة لا يقرأها إلا صاحبها والسيرفر.
-  Future<void> updateFcm(String uid, String token) {
-    return _db.collection(Cols.userTokens).doc(uid).set({
-      'token': token,
-      'updatedAt': FieldValue.serverTimestamp(),
-    });
+  Future<void> updateFcm(
+    String uid,
+    String token, {
+    bool androidOverlay = false,
+    String? liveActivityToken,
+  }) async {
+    final ref = _db.collection(Cols.userTokens).doc(uid);
+    try {
+      await ref.set({
+        'token': token,
+        'updatedAt': FieldValue.serverTimestamp(),
+        if (androidOverlay) 'androidOverlay': true,
+        if (liveActivityToken != null) 'liveActivityToken': liveActivityToken,
+      });
+    } on FirebaseException catch (error) {
+      if (error.code != 'permission-denied' ||
+          (!androidOverlay && liveActivityToken == null)) {
+        rethrow;
+      }
+      await ref.set({
+        'token': token,
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+    }
   }
 
   /// عند تسجيل الخروج: إيقاف الاستقبال ومسح توكن الدفع.
-  /// الورشة تُطفأ عند الخروج وتُفعَّل تلقائياً عند الدخول التالي.
   Future<void> clearPushSession(String uid) async {
     await _userRef(uid).set({'isOnline': false}, SetOptions(merge: true));
     await _db.collection(Cols.userTokens).doc(uid).delete();
@@ -115,11 +133,6 @@ class UserRepository {
 
   Future<OnlineResult> setOnline(String uid, bool online) async {
     final user = await get(uid);
-    // الورش لا تُطفأ يدوياً — تبقى نشطة بعد التسجيل/الموافقة.
-    if (user != null &&
-        (user.isWorkshop || user.isOilWorkshop || user.isPaintShop)) {
-      if (!online) return const OnlineResult.ok();
-    }
     if (!online) {
       await _userRef(uid).set({'isOnline': false}, SetOptions(merge: true));
       return const OnlineResult.ok();
@@ -401,12 +414,11 @@ class UserRepository {
       'verified': approved,
       'verificationStatus':
           approved ? VerificationStatus.approved.name : VerificationStatus.rejected.name,
-      'isOnline': approved,
+      if (!approved) 'isOnline': false,
     }, SetOptions(merge: true));
   }
 
-  /// يجهّز serviceIds/vehicleTypes للمزوّد المعتمد.
-  /// الورش تُفعَّل أونلاين تلقائياً؛ الفني يُدار بزر نشط.
+  /// يجهّز serviceIds/vehicleTypes للمزوّد المعتمد. النشاط يبقى بيد المزوّد.
   Future<void> ensureProviderReady(String uid) async {
     final user = await get(uid);
     if (user == null) return;
@@ -418,9 +430,6 @@ class UserRepository {
     }
     if (!user.isApproved) return;
     final patch = <String, dynamic>{};
-    if (user.isWorkshop || user.isOilWorkshop || user.isPaintShop) {
-      if (!user.isOnline) patch['isOnline'] = true;
-    }
     if (user.isWorkshop) {
       if (user.serviceIds.isEmpty) patch['serviceIds'] = const ['parts'];
     } else if (user.isOilWorkshop) {

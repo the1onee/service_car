@@ -27,6 +27,7 @@ class CustomerJobPanel extends StatefulWidget {
     required this.job,
     required this.me,
     this.fullscreen = false,
+    this.showOffersFirst = false,
   });
 
   final Job job;
@@ -34,6 +35,7 @@ class CustomerJobPanel extends StatefulWidget {
 
   /// شاشة كاملة (طلب قطع على الرئيسية) بدل ورقة سفلية فوق الخريطة.
   final bool fullscreen;
+  final bool showOffersFirst;
 
   @override
   State<CustomerJobPanel> createState() => _CustomerJobPanelState();
@@ -41,6 +43,8 @@ class CustomerJobPanel extends StatefulWidget {
 
 class _CustomerJobPanelState extends State<CustomerJobPanel> {
   Timer? _waitRetry;
+  final _offersStart = GlobalKey();
+  bool _offerFocusApplied = false;
 
   Job get job => widget.job;
   AppUser get me => widget.me;
@@ -49,6 +53,7 @@ class _CustomerJobPanelState extends State<CustomerJobPanel> {
   void initState() {
     super.initState();
     _syncWaitRetry();
+    _scheduleOfferFocus();
   }
 
   @override
@@ -57,6 +62,23 @@ class _CustomerJobPanelState extends State<CustomerJobPanel> {
     if (oldWidget.job.status != job.status || oldWidget.job.id != job.id) {
       _syncWaitRetry();
     }
+    if (oldWidget.job.id != job.id) _offerFocusApplied = false;
+    _scheduleOfferFocus();
+  }
+
+  void _scheduleOfferFocus() {
+    if (_offerFocusApplied ||
+        !widget.showOffersFirst ||
+        (job.status != JobStatus.offerPending &&
+            job.status != JobStatus.comparing)) {
+      return;
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final anchor = _offersStart.currentContext;
+      if (!mounted || anchor == null || _offerFocusApplied) return;
+      _offerFocusApplied = true;
+      unawaited(Scrollable.ensureVisible(anchor));
+    });
   }
 
   @override
@@ -160,6 +182,7 @@ class _CustomerJobPanelState extends State<CustomerJobPanel> {
           ),
         ],
         const SizedBox(height: 14),
+        if (widget.showOffersFirst) SizedBox(key: _offersStart),
         ..._body(context),
       ],
     );
@@ -1174,7 +1197,10 @@ class _CustomerJobPanelState extends State<CustomerJobPanel> {
         ],
       ),
     );
-    if (job.isPartsOrder || !job.locationRevealed) return card;
+    final showContact = job.isPartsOrder
+        ? (job.technicianId ?? '').trim().isNotEmpty
+        : job.locationRevealed;
+    if (!showContact) return card;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [

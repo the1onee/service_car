@@ -163,7 +163,13 @@ class _TechnicianRequestFormState extends State<TechnicianRequestForm> {
     final service = _serviceIn(_techServices(_latestServices));
     final vehicleType = _vehicleType;
     if (service == null) {
-      AppSnackBar.showError(context, 'اختر نوع الخدمة أو العطل');
+      AppSnackBar.showError(context, 'اختر نوع الخدمة من القائمة');
+      return;
+    }
+    final listed = _techServices(_latestServices);
+    if (service.id == 'technician' &&
+        listed.any((item) => item.id != 'technician')) {
+      AppSnackBar.showError(context, 'اختر نوع الخدمة من القائمة');
       return;
     }
     if (vehicleType == null) {
@@ -331,7 +337,7 @@ class _TechnicianRequestFormState extends State<TechnicianRequestForm> {
                                     ),
                                     const SizedBox(height: 8),
                                     const Text(
-                                      'لن يُرسل الطلب حتى تختار نوع الفني. لا يُختار نوع تلقائياً.',
+                                      'اختر نوع الخدمة من القائمة. لن يُرسل الطلب قبل الاختيار.',
                                       style: TextStyle(
                                         color: AppColors.inkSoft,
                                         fontSize: 12,
@@ -468,8 +474,17 @@ class _TechnicianRequestFormState extends State<TechnicianRequestForm> {
                         const SizedBox(height: 22),
                         RequestSubmitButton(
                           submitting: _submitting,
-                          enabled: _serviceIn(services) != null &&
-                              vehicles.isNotEmpty,
+                          enabled: () {
+                            final selected = _serviceIn(services);
+                            if (selected == null || vehicles.isEmpty) {
+                              return false;
+                            }
+                            if (selected.id == 'technician' &&
+                                services.any((item) => item.id != 'technician')) {
+                              return false;
+                            }
+                            return true;
+                          }(),
                           label: 'إرسال الطلب للفنيين القريبين',
                           icon: Icons.bolt,
                           onPressed: _submit,

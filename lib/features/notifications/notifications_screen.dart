@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:barrr/core/app_scope.dart';
 import 'package:barrr/core/theme.dart';
@@ -83,13 +85,31 @@ class NotificationsScreen extends StatelessWidget {
                       borderRadius: BorderRadius.circular(14),
                       child: InkWell(
                         borderRadius: BorderRadius.circular(14),
-                        onTap: () async {
-                          if (!n.read) await repo.markRead(n.id);
-                          if (!context.mounted) return;
+                        onTap: () {
+                          if (!n.read) {
+                            unawaited(
+                              repo.markRead(n.id).catchError((Object error) {
+                                debugPrint('Could not mark notification read: $error');
+                              }),
+                            );
+                          }
                           final jobId = n.jobId?.trim();
-                          scope.fcm.focusJobId.value =
-                              (jobId != null && jobId.isNotEmpty) ? jobId : 'home';
+                          final type = switch (n.type) {
+                            'offer' || 'newOffer' || 'jobOffer' => 'offer',
+                            'customerQuote' => 'customerQuote',
+                            _ => null,
+                          };
                           Navigator.of(context).popUntil((route) => route.isFirst);
+                          if (jobId != null && jobId.isNotEmpty && type != null) {
+                            scope.fcm.focusRequest(
+                              type: type,
+                              jobId: jobId,
+                              offerId: n.offerId?.trim(),
+                            );
+                          } else {
+                            scope.fcm.focusJobId.value =
+                                (jobId != null && jobId.isNotEmpty) ? jobId : 'home';
+                          }
                         },
                         child: Padding(
                           padding: const EdgeInsets.all(14),

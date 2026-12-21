@@ -160,6 +160,7 @@ class _ProviderAccountViewState extends State<ProviderAccountView> {
 
   @override
   Widget build(BuildContext context) {
+    final fcm = AppScope.of(context).fcm;
     final me = widget.me;
     final city = widget.city ?? me.cityNameAr;
     return ColoredBox(
@@ -301,16 +302,29 @@ class _ProviderAccountViewState extends State<ProviderAccountView> {
                     AccountHubItem(
                       icon: Icons.tune_rounded,
                       title: 'الإعدادات',
-                      subtitle: 'المظهر والصوت',
+                      subtitle: 'المظهر والصوت وتنبيهات الطلبات',
                       onTap: () => AccountSectionPage.open(
                         context,
                         title: 'إعدادات التطبيق',
-                        children: const [
+                        children: [
                           AccountMenuCard(
                             children: [
-                              AccountThemeTile(),
-                              Divider(height: 1),
-                              AccountSoundTile(),
+                              const AccountThemeTile(),
+                              const Divider(height: 1),
+                              const AccountSoundTile(),
+                              if (fcm.supportsOverlaySettings) ...[
+                                const Divider(height: 1),
+                                ListTile(
+                                  leading: const Icon(
+                                    Icons.picture_in_picture_alt,
+                                  ),
+                                  title: const Text('منبّه الطلبات'),
+                                  subtitle: const Text(
+                                    'فعّل الأذونات وتجاهل توفير البطارية حتى يبقى التطبيق متصلاً ويظهر منبّه الطلب مع صوت عند قفل الهاتف.',
+                                  ),
+                                  onTap: fcm.openOverlaySettings,
+                                ),
+                              ],
                             ],
                           ),
                         ],

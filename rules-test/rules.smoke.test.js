@@ -22,8 +22,13 @@ describe('firestore.rules smoke', () => {
     assert.match(rules, /adminLevel',\s*''\)\s*==\s*'super'/);
     assert.match(rules, /function adminCanRead\(/);
     assert.match(rules, /function adminCanWrite\(/);
-    assert.match(rules, /allow read, write:\s*if isSuperAdmin\(\)/);
+    assert.match(rules, /allow read, write:\s*if [^\n]*\n\s*&& isSuperAdmin\(\)/);
     assert.match(rules, /adminPermissions/);
+  });
+
+  it('excludes device and activity tokens from the super-admin wildcard', () => {
+    assert.match(rules, /!\(collection in \['userTokens', 'providerLiveActivities'\]\)/);
+    assert.match(rules, /validActivityToken\(request\.resource\.data\.token\)/);
   });
 
   it('protects walletBalance and role on users', () => {

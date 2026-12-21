@@ -95,8 +95,9 @@ service cloud.firestore {
     }
 
     // سوبر أدمن فقط على القاعدة العامة. الأدمن المحدود عبر قواعد المجموعات أدناه.
-    match /{document=**} {
-      allow read, write: if isSuperAdmin();
+    match /{collection}/{document=**} {
+      allow read, write: if !(collection in ['userTokens', 'providerLiveActivities'])
+        && isSuperAdmin();
     }
 
     match /users/{uid} {
@@ -899,12 +900,40 @@ service cloud.firestore {
       allow read, delete: if false;
     }
 
-    // توكن FCM منفصل عن users حتى لا يُكشف لمن يقرأ ملفات المزوّدين. السيرفر يقرأ عبر Admin SDK.
+    function validActivityToken(token) {
+      return token is string && token.matches('^[0-9a-fA-F]{32,512}$');
+    }
+
+    // رموز الأجهزة ليست جزءًا من ملف المزود أو لوحة الإدارة.
     match /userTokens/{uid} {
       allow get, delete: if isUser(uid);
       allow create, update: if isUser(uid)
-        && request.resource.data.keys().hasOnly(['token', 'updatedAt'])
-        && request.resource.data.token is string;
+        && validRegistration();
+
+      function validRegistration() {
+        let data = request.resource.data;
+        return data.keys().hasOnly(['token', 'updatedAt', 'androidOverlay', 'liveActivityToken'])
+          && data.token is string && data.token.size() > 0 && data.token.size() <= 4096
+          && data.updatedAt == request.time
+          && (!('androidOverlay' in data) || (data.androidOverlay == true && isProviderRole()))
+          && (!('liveActivityToken' in data) ||
+            (validActivityToken(data.liveActivityToken) && isProviderRole()))
+          && !(('androidOverlay' in data) && ('liveActivityToken' in data));
+      }
+    }
+
+    match /providerLiveActivities/{offerId} {
+      function isAssignedProvider() {
+        let offer = get(/databases/$(database)/documents/jobOffers/$(offerId)).data;
+        return isUser(offer.technicianId)
+          && offerId in get(/databases/$(database)/documents/jobs/$(offer.jobId)).data.get('offerIds', []);
+      }
+
+      allow create, update: if isProviderRole()
+        && request.resource.data.keys().hasOnly(['providerId', 'token'])
+        && isUser(request.resource.data.providerId)
+        && validActivityToken(request.resource.data.token)
+        && isAssignedProvider();
     }
 
     // جلسات OTP — Admin SDK فقط (السيرفر على VPS). حتى الأدمن لا يحتاجها من العميل.

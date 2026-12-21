@@ -37,6 +37,31 @@ class JobRepository {
         .map((s) => s.docs.map(JobOffer.fromDoc).toList());
   }
 
+  Future<JobOffer?> getPendingOfferById(String offerId) async {
+    const server = GetOptions(source: Source.server);
+    try {
+      final snapshot = await _offers.doc(offerId).get(server);
+      final data = snapshot.data();
+      if (data == null || data['status'] != 'pending' || _offerExpired(data)) {
+        return null;
+      }
+      final offer = JobOffer.fromDoc(snapshot);
+      final job = (await _jobs.doc(offer.jobId).get(server)).data();
+      if (job == null ||
+          (job['technicianId'] is String && job['technicianId'] != '') ||
+          !const {'dispatching', 'offerPending', 'comparing', 'noTechnician'}
+              .contains(job['status'])) {
+        return null;
+      }
+      return offer;
+    } on FirebaseException catch (error) {
+      if (error.code == 'permission-denied' || error.code == 'not-found') {
+        return null;
+      }
+      rethrow;
+    }
+  }
+
   Stream<List<JobOffer>> watchSubmittedOffers(String technicianId) {
     return _offers
         .where('technicianId', isEqualTo: technicianId)

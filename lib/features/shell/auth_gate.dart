@@ -11,6 +11,7 @@ import 'package:barrr/features/auth/complete_profile_screen.dart';
 import 'package:barrr/features/auth/onboarding_screen.dart';
 import 'package:barrr/features/legal/terms_accept_screen.dart';
 import 'package:barrr/features/shared/field_ui.dart';
+import 'package:barrr/features/shell/notification_gate.dart';
 import 'package:barrr/features/shell/role_home.dart';
 import 'package:barrr/models/app_settings.dart';
 import 'package:barrr/models/app_user.dart';
@@ -193,9 +194,12 @@ class _HomeFromProfileState extends State<_HomeFromProfile> {
         if (appUser.needsProfileSetup) {
           return CompleteProfileScreen(profile: appUser);
         }
-        return RoleHome(
-          profile: appUser,
-          homeBuilder: widget.roleHomeBuilder,
+        return NotificationGate(
+          child: RoleHome(
+            key: ValueKey((appUser.id, appUser.role)),
+            profile: appUser,
+            homeBuilder: widget.roleHomeBuilder,
+          ),
         );
       },
     );

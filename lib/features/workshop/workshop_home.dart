@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:barrr/core/app_scope.dart';
 import 'package:barrr/core/app_snackbar.dart';
-import 'package:barrr/core/app_sound.dart';
 import 'package:barrr/core/cloudinary_config.dart';
 import 'package:barrr/core/constants.dart';
 import 'package:barrr/core/theme.dart';
@@ -15,6 +14,7 @@ import 'package:barrr/features/jobs/orders_screen.dart';
 import 'package:barrr/features/notifications/notifications_screen.dart';
 import 'package:barrr/features/shared/app_network_or_data_image.dart';
 import 'package:barrr/features/shared/field_ui.dart';
+import 'package:barrr/features/technician/offer_overlay.dart';
 import 'package:barrr/features/warranty/provider_warranty_claims_screen.dart';
 import 'package:barrr/features/workshop/workshop_quote_sheet.dart';
 import 'package:barrr/models/app_settings.dart';
@@ -47,19 +47,23 @@ class _WorkshopHomeState extends State<WorkshopHome> {
   var _filter = _BoardFilter.incoming;
   VoidCallback? _fcmFocusListener;
   FcmService? _fcm;
+  ProviderOfferFocus? _offerFocus;
+  var _boardAction = false;
+  AppUser? _liveProfile;
+  double? _minWalletBalance;
   List<JobOffer> _pendingOffers = const [];
   List<JobOffer> _submittedOffers = const [];
   StreamSubscription? _offersSub;
   StreamSubscription? _submittedSub;
   StreamSubscription? _acceptedJobsSub;
+  StreamSubscription<AppUser?>? _profileSub;
+  StreamSubscription<AppSettings>? _settingsSub;
   Stream<AppUser?>? _userStream;
   Stream<List<Job>>? _recentJobsStream;
-  Stream<AppSettings>? _settingsStream;
   final _boardScroll = ScrollController();
   final _knownAcceptedIds = <String>{};
   final _attentionJobIds = <String>{};
   List<Job> _liveAcceptedJobs = const [];
-  var _acceptedWatchPrimed = false;
 
   static bool _withinOneDay(DateTime? at) {
     if (at == null) return true;
@@ -80,8 +84,10 @@ class _WorkshopHomeState extends State<WorkshopHome> {
       s == JobStatus.arrived ||
       s == JobStatus.providerQueued;
 
-  List<JobOffer> get _freshPending =>
-      _pendingOffers.where((o) => _withinOneDay(o.createdAt)).toList();
+  List<JobOffer> get _freshPending => _pendingOffers.where((offer) {
+    return _withinOneDay(offer.createdAt) &&
+        offer.expiresAt.isAfter(DateTime.now());
+  }).toList();
 
   List<JobOffer> get _freshSubmitted =>
       _submittedOffers.where((o) => _withinOneDay(o.createdAt)).toList();
@@ -113,11 +119,35 @@ class _WorkshopHomeState extends State<WorkshopHome> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    ModalRoute.isCurrentOf(context);
+    _offerFocus?.retry();
     final scope = AppScope.of(context);
     _userStream ??= scope.users.watch(widget.profile.id);
-    _settingsStream ??= scope.settings.watchSettings();
     if (_booted) return;
     _booted = true;
+    final focus = _offerFocus = ProviderOfferFocus(
+      context: context,
+      providerId: widget.profile.id,
+      fcm: scope.fcm,
+      jobs: scope.jobs,
+      canOpen: () =>
+          _quoting == null && !_boardAction && _minWalletBalance != null,
+      onOpen: _showFocusedOffer,
+    );
+    _profileSub = _userStream!.listen(
+      (profile) => _liveProfile = profile,
+      onError: (_) {},
+    );
+    void setWalletMinimum(double minimum) {
+      if (!mounted) return;
+      setState(() => _minWalletBalance = minimum);
+      focus.retry();
+    }
+
+    _settingsSub = scope.settings.watchSettings().listen(
+      (settings) => setWalletMinimum(settings.minWalletBalance),
+      onError: (_) => setWalletMinimum(AppConstants.minWalletBalance),
+    );
     _fcm = scope.fcm;
     _fcmFocusListener = () {
       final id = scope.fcm.focusJobId.value;
@@ -133,12 +163,18 @@ class _WorkshopHomeState extends State<WorkshopHome> {
       scope.fcm.focusJobId.value = null;
     };
     scope.fcm.focusJobId.addListener(_fcmFocusListener!);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _fcmFocusListener?.call();
+    });
     unawaited(scope.users.ensureProviderReady(widget.profile.id));
     unawaited(scope.jobs.redispatchWaitingJobs(providerRole: 'workshop'));
     _offersSub = scope.jobs.watchPendingOffers(widget.profile.id).listen(
       (offers) {
         if (!mounted) return;
         setState(() => _pendingOffers = offers);
+        focus.updateOffers(
+          offers.where((offer) => _withinOneDay(offer.createdAt)).toList(),
+        );
       },
       onError: (_) {
         if (!mounted) return;
@@ -169,35 +205,10 @@ class _WorkshopHomeState extends State<WorkshopHome> {
             .toList();
         final acceptedIds = accepted.map((j) => j.id).toSet();
         _attentionJobIds.removeWhere((id) => !acceptedIds.contains(id));
-        if (!_acceptedWatchPrimed) {
-          _knownAcceptedIds
-            ..clear()
-            ..addAll(acceptedIds);
-          _acceptedWatchPrimed = true;
-          setState(() => _liveAcceptedJobs = accepted);
-          return;
-        }
-        final newly = acceptedIds.difference(_knownAcceptedIds);
         _knownAcceptedIds
           ..clear()
           ..addAll(acceptedIds);
-        if (newly.isEmpty) {
-          setState(() => _liveAcceptedJobs = accepted);
-          return;
-        }
-        unawaited(AppSoundService.playAcceptClient());
-        setState(() {
-          _liveAcceptedJobs = accepted;
-          _attentionJobIds.addAll(newly);
-          _tab = 0;
-          _filter = _BoardFilter.accepted;
-          _quoting = null;
-        });
-        _scrollBoardToTop();
-        AppSnackBar.showSuccess(
-          context,
-          'العميل قبل عرضك — الطلب أمامك للتنفيذ',
-        );
+        setState(() => _liveAcceptedJobs = accepted);
       },
       onError: (_) {},
     );
@@ -218,9 +229,12 @@ class _WorkshopHomeState extends State<WorkshopHome> {
 
   @override
   void dispose() {
+    _offerFocus?.dispose();
     _offersSub?.cancel();
     _submittedSub?.cancel();
     _acceptedJobsSub?.cancel();
+    _profileSub?.cancel();
+    _settingsSub?.cancel();
     _boardScroll.dispose();
     if (_fcmFocusListener != null) {
       _fcm?.focusJobId.removeListener(_fcmFocusListener!);
@@ -228,7 +242,20 @@ class _WorkshopHomeState extends State<WorkshopHome> {
     super.dispose();
   }
 
-  Future<void> _markShipped(Job job) async {
+  Future<void> _runBoardAction(Future<void> Function() action) async {
+    if (_boardAction) return;
+    _boardAction = true;
+    try {
+      await action();
+    } finally {
+      _boardAction = false;
+      _offerFocus?.retry();
+    }
+  }
+
+  Future<void> _markShipped(Job job) => _runBoardAction(() => _ship(job));
+
+  Future<void> _ship(Job job) async {
     final choice = await showModalBottomSheet<String>(
       context: context,
       builder: (ctx) => SafeArea(
@@ -286,7 +313,9 @@ class _WorkshopHomeState extends State<WorkshopHome> {
     }
   }
 
-  Future<void> _cancelJob(Job job) async {
+  Future<void> _cancelJob(Job job) => _runBoardAction(() => _cancel(job));
+
+  Future<void> _cancel(Job job) async {
     final controller = TextEditingController();
     final reason = await showDialog<String>(
       context: context,
@@ -329,7 +358,20 @@ class _WorkshopHomeState extends State<WorkshopHome> {
     }
   }
 
+  void _showFocusedOffer(JobOffer offer, bool fromTap) {
+    final profile = _liveProfile ?? widget.profile;
+    final locked = profile.isWalletLocked(_minWalletBalance);
+    if (locked && !fromTap) return;
+    _openQuote(offer, locked: locked);
+  }
+
   void _openQuote(JobOffer offer, {required bool locked}) {
+    if (_quoting != null || _boardAction) return;
+    if (!_withinOneDay(offer.createdAt) ||
+        _offerFocus?.isAvailable(offer) != true) {
+      AppSnackBar.showInfo(context, 'لم يعد هذا الطلب متاحاً لك.');
+      return;
+    }
     if (locked) {
       AppSnackBar.showError(
         context,
@@ -338,12 +380,24 @@ class _WorkshopHomeState extends State<WorkshopHome> {
       _onTab(2);
       return;
     }
-    setState(() => _quoting = offer);
+    _offerFocus?.markPresented(offer.id);
+    setState(() {
+      _tab = 0;
+      _filter = _BoardFilter.incoming;
+      _quoting = offer;
+    });
+  }
+
+  void _closeQuote(String id) {
+    if (!mounted || _quoting?.id != id) return;
+    setState(() => _quoting = null);
+    _offerFocus?.retry();
   }
 
   @override
   Widget build(BuildContext context) {
     final me = widget.profile;
+    final quote = _quoting;
     final userStream = _userStream;
     if (userStream == null) {
       return const Scaffold(
@@ -355,8 +409,8 @@ class _WorkshopHomeState extends State<WorkshopHome> {
       canPop: _tab == 0 && _quoting == null,
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) return;
-        if (_quoting != null) {
-          setState(() => _quoting = null);
+        if (quote != null) {
+          _closeQuote(quote.id);
           return;
         }
         if (_tab != 0) _onTab(0);
@@ -449,24 +503,20 @@ class _WorkshopHomeState extends State<WorkshopHome> {
               _ => StreamBuilder<AppUser?>(
                   stream: userStream,
                   builder: (context, snap) {
-                    final profile = snap.data ?? me;
-                    return StreamBuilder<AppSettings>(
-                      stream: _settingsStream,
-                      builder: (context, settingsSnap) {
-                        final min = settingsSnap.data?.minWalletBalance ??
-                            AppConstants.minWalletBalance;
-                        return _buildBoard(profile, min);
-                      },
+                    return _buildBoard(
+                      snap.data ?? me,
+                      _minWalletBalance ?? AppConstants.minWalletBalance,
                     );
                   },
                 ),
             },
           ),
-          if (_quoting != null)
+          if (quote != null)
             WorkshopQuoteSheet(
-              offer: _quoting!,
-              workshopName: me.name,
-              onDone: () => setState(() => _quoting = null),
+              key: ValueKey(quote.id),
+              offer: quote,
+              workshopName: (_liveProfile ?? me).name,
+              onDone: () => _closeQuote(quote.id),
             ),
         ],
       ),
@@ -526,15 +576,7 @@ class _WorkshopHomeState extends State<WorkshopHome> {
                           ],
                         ),
                       ),
-                      StatusPill(
-                        label: profile.isOnline ? 'نشطة' : 'غير نشطة',
-                        color: profile.isOnline
-                            ? AppColors.emeraldDeep
-                            : AppColors.inkSoft,
-                        background: profile.isOnline
-                            ? AppColors.emeraldTint
-                            : AppColors.recessed,
-                      ),
+                      ProviderActiveSwitch(user: profile),
                       NotificationsBellButton(uid: profile.id),
                       const SizedBox(width: 4),
                       InkWell(
@@ -669,7 +711,11 @@ class _WorkshopHomeState extends State<WorkshopHome> {
                 const SizedBox(height: 12),
                 if (_filter == _BoardFilter.incoming) ...[
                   if (pending.isEmpty)
-                    const _EmptyBox('لا توجد طلبات جديدة حالياً.')
+                    _EmptyBox(
+                      profile.isOnline
+                          ? 'لا توجد طلبات جديدة حالياً.'
+                          : 'غير نشطة — فعّل الاستقبال لاستلام الطلبات',
+                    )
                   else
                     for (final offer in pending)
                       Padding(
@@ -1173,7 +1219,7 @@ class _AcceptedJobCard extends StatelessWidget {
                 borderRadius: BorderRadius.circular(8),
               ),
               child: const Text(
-                'العميل وافق الآن',
+                'الزبون قبل عرضك',
                 style: TextStyle(
                   color: Colors.white,
                   fontSize: 11,

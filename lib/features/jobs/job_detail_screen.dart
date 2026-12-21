@@ -29,16 +29,30 @@ bool _isCustomerProfile(AppUser profile) =>
     !profile.isPaintShop &&
     !profile.isAdmin;
 
-void openJobDetail(BuildContext context, Job job, AppUser profile) {
-  if (_isCustomerProfile(profile) && jobIsOpen(job)) {
-    Navigator.of(context).push(
+Future<void> openJobDetail(
+  BuildContext context,
+  Job job,
+  AppUser profile, {
+  bool showOffersFirst = false,
+}) async {
+  final customer = _isCustomerProfile(profile);
+  if (customer && job.customerId != profile.id) {
+    AppSnackBar.showInfo(context, 'هذا الطلب غير متاح لحسابك.');
+    return;
+  }
+  if (customer && jobIsOpen(job)) {
+    await Navigator.of(context).push(
       softPageRoute<void>(
-        builder: (_) => _LiveCustomerJobPage(job: job, profile: profile),
+        builder: (_) => _LiveCustomerJobPage(
+          job: job,
+          profile: profile,
+          showOffersFirst: showOffersFirst,
+        ),
       ),
     );
     return;
   }
-  Navigator.of(context).push(
+  await Navigator.of(context).push(
     softPageRoute<void>(
       builder: (_) => JobDetailScreen(job: job, profile: profile),
     ),
@@ -47,18 +61,25 @@ void openJobDetail(BuildContext context, Job job, AppUser profile) {
 
 /// تفاصيل الطلب الجاري للعميل بنفس لوحة المتابعة الكاملة.
 class _LiveCustomerJobPage extends StatelessWidget {
-  const _LiveCustomerJobPage({required this.job, required this.profile});
+  const _LiveCustomerJobPage({
+    required this.job,
+    required this.profile,
+    required this.showOffersFirst,
+  });
 
   final Job job;
   final AppUser profile;
+  final bool showOffersFirst;
 
   @override
   Widget build(BuildContext context) {
     return StreamBuilder<Job?>(
       stream: AppScope.of(context).jobs.watchJob(job.id),
       builder: (context, snap) {
+        final live = snap.data ?? job;
         if (snap.hasError ||
-            (snap.connectionState != ConnectionState.waiting && !snap.hasData)) {
+            (snap.connectionState != ConnectionState.waiting && !snap.hasData) ||
+            live.customerId != profile.id) {
           return Scaffold(
             appBar: AppBar(title: const Text('تفاصيل الطلب')),
             body: Center(
@@ -70,7 +91,6 @@ class _LiveCustomerJobPage extends StatelessWidget {
             ),
           );
         }
-        final live = snap.data ?? job;
         if (!jobIsOpen(live)) {
           return JobDetailScreen(job: live, profile: profile);
         }
@@ -93,6 +113,7 @@ class _LiveCustomerJobPage extends StatelessWidget {
             job: live,
             me: profile,
             fullscreen: true,
+            showOffersFirst: showOffersFirst,
           ),
         );
       },
@@ -290,7 +311,9 @@ class _BodyState extends State<_Body> {
             const SizedBox(height: 12),
             CustomerContactBlock(job: job, framed: true),
           ],
-          if (customer && !parts && job.locationRevealed) ...[
+          if (customer &&
+              ((parts && (job.technicianId ?? '').trim().isNotEmpty) ||
+                  (!parts && job.locationRevealed))) ...[
             const SizedBox(height: 12),
             ProviderContactBlock(job: job, framed: true),
           ],
