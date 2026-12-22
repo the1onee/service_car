@@ -87,6 +87,8 @@ class Job {
     this.carMake = '',
     this.carModel = '',
     this.carYear = '',
+    this.carBrandId = '',
+    this.carModelId = '',
     this.customerPhone = '',
     this.deliveryAddress = '',
     this.providerKind = '',
@@ -148,6 +150,9 @@ class Job {
   final String carMake;
   final String carModel;
   final String carYear;
+  /// معرّفا الشركة والسيارة من الكتالوج — فارغان إذا كُتبت السيارة يدوياً.
+  final String carBrandId;
+  final String carModelId;
   final String customerPhone;
   /// عنوان التوصيل، يُنسخ إلى الطلب بعد قبول العرض حتى لا يظهر للورش قبل التعيين.
   final String deliveryAddress;
@@ -314,6 +319,8 @@ class Job {
         'carMake': carMake,
         'carModel': carModel,
         'carYear': carYear,
+        if (carBrandId.isNotEmpty) 'carBrandId': carBrandId,
+        if (carModelId.isNotEmpty) 'carModelId': carModelId,
         'customerPhone': customerPhone,
         'providerKind': providerKind,
         'specialtyId': specialtyId,
@@ -381,6 +388,8 @@ class Job {
       carMake: d['carMake'] as String? ?? '',
       carModel: d['carModel'] as String? ?? '',
       carYear: d['carYear'] as String? ?? '',
+      carBrandId: d['carBrandId'] as String? ?? '',
+      carModelId: d['carModelId'] as String? ?? '',
       customerPhone: d['customerPhone'] as String? ?? '',
       deliveryAddress: d['deliveryAddress'] as String? ?? '',
       providerKind: d['providerKind'] as String? ?? '',

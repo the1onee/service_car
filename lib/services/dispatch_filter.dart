@@ -20,6 +20,8 @@ class DispatchCandidate {
     required this.specialtyAr,
     this.yearFrom,
     this.yearTo,
+    this.carBrandIds = const [],
+    this.carModelIds = const [],
   });
 
   final String id;
@@ -40,6 +42,10 @@ class DispatchCandidate {
   /// نطاق سنوات قطع الغيار التي تغطيها الورشة (null = غير مضبوط).
   final int? yearFrom;
   final int? yearTo;
+
+  /// شركات يغطيها المزوّد بالكامل، وسيارات محددة. كلاهما فارغ = بلا تقييد.
+  final List<String> carBrandIds;
+  final List<String> carModelIds;
 }
 
 /// معايير الفلترة التي تأتي من الطلب (Job) والإعدادات.
@@ -55,6 +61,8 @@ class DispatchFilter {
     required this.minWallet,
     required this.usedProviderIds,
     this.carYear = '',
+    this.carBrandId = '',
+    this.carModelId = '',
   });
 
   final bool isPartsOrder;
@@ -69,6 +77,10 @@ class DispatchFilter {
 
   /// سنة صنع المركبة على طلب القطع.
   final String carYear;
+
+  /// السيارة المختارة من القائمة. فارغ في الطلبات القديمة والسيارة المكتوبة يدوياً.
+  final String carBrandId;
+  final String carModelId;
 }
 
 int? parseDispatchCarYear(String? raw) {
@@ -120,6 +132,15 @@ List<DispatchCandidate> filterAndRankCandidates({
       if (needed != null && needed.isNotEmpty && t.vehicleTypeIds.isNotEmpty) {
         if (!t.vehicleTypeIds.contains(needed)) return false;
       }
+    }
+
+    // 6ب. سيارات المزوّد المحددة من الأدمن
+    final hasCoverage = t.carBrandIds.isNotEmpty || t.carModelIds.isNotEmpty;
+    if (filter.carBrandId.isNotEmpty &&
+        hasCoverage &&
+        !t.carBrandIds.contains(filter.carBrandId) &&
+        !t.carModelIds.contains(filter.carModelId)) {
+      return false;
     }
 
     // 7. نطاق سنوات ورشة القطع

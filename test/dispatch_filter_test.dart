@@ -21,8 +21,12 @@ DispatchCandidate _candidate({
   String specialtyAr = '',
   int? yearFrom,
   int? yearTo,
+  List<String> carBrandIds = const [],
+  List<String> carModelIds = const [],
 }) =>
     DispatchCandidate(
+      carBrandIds: carBrandIds,
+      carModelIds: carModelIds,
       id: id,
       online: online,
       km: km,
@@ -52,8 +56,12 @@ DispatchFilter _filter({
   double minWallet = 10000,
   Set<String> usedProviderIds = const {},
   String carYear = '',
+  String carBrandId = '',
+  String carModelId = '',
 }) =>
     DispatchFilter(
+      carBrandId: carBrandId,
+      carModelId: carModelId,
       isPartsOrder: isPartsOrder,
       isOilOrder: isOilOrder,
       isPaintOrder: isPaintOrder,
@@ -281,6 +289,25 @@ void main() {
         filter: _filter(isPartsOrder: true, carYear: '2023'),
       );
       expect(result.map((c) => c.id), ['modern']);
+    });
+
+    test('car coverage filter', () {
+      final all = [
+        _candidate(id: 'brand', carBrandIds: ['toyota']),
+        _candidate(id: 'model', carModelIds: ['toyota_corolla']),
+        _candidate(id: 'otherModel', carModelIds: ['toyota_camry']),
+        _candidate(id: 'otherBrand', carBrandIds: ['kia']),
+        _candidate(id: 'unset'),
+      ];
+      final matched = filterAndRankCandidates(
+        all: all,
+        filter: _filter(carBrandId: 'toyota', carModelId: 'toyota_corolla'),
+      );
+      expect(matched.map((c) => c.id), ['brand', 'model', 'unset']);
+
+      // نسخة قديمة أو «سيارتي غير موجودة»: لا معرّف سيارة على الطلب.
+      final withoutCar = filterAndRankCandidates(all: all, filter: _filter());
+      expect(withoutCar, hasLength(all.length));
     });
 
     test('results sorted by distance ascending', () {

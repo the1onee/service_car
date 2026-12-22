@@ -213,6 +213,8 @@ describe('Firestore rules', () => {
     });
     const db = testEnv.authenticatedContext('w1').firestore();
     await assertFails(updateDoc(doc(db, 'users/w1'), { commissionPercent: 0 }));
+    await assertFails(updateDoc(doc(db, 'users/w1'), { carBrandIds: ['toyota'] }));
+    await assertFails(updateDoc(doc(db, 'users/w1'), { carModelIds: ['toyota_corolla'] }));
     await assertSucceeds(updateDoc(doc(db, 'users/w1'), { name: 'ورشة 2' }));
   });
 

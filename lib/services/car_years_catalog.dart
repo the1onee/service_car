@@ -9,8 +9,12 @@ List<int> fallbackCarYears() {
   return [for (var y = kCarYearMax; y >= kCarYearMin; y--) y];
 }
 
+List<int>? _sessionYears;
+
 /// يحمّل السنوات النشطة من Firestore، أو الاحتياطي المحلي.
 Future<List<int>> loadCarYears() async {
+  final cached = _sessionYears;
+  if (cached != null) return cached;
   try {
     final snap =
         await FirebaseFirestore.instance.collection(Cols.carYears).get();
@@ -28,7 +32,7 @@ Future<List<int>> loadCarYears() async {
     }
     if (years.isEmpty) return fallbackCarYears();
     years.sort((a, b) => b.compareTo(a));
-    return years;
+    return _sessionYears = years;
   } catch (_) {
     return fallbackCarYears();
   }

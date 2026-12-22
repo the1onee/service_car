@@ -15,6 +15,7 @@ import 'package:barrr/models/app_settings.dart';
 import 'package:barrr/models/app_user.dart';
 import 'package:barrr/models/service_item.dart';
 import 'package:barrr/models/vehicle_type.dart';
+import 'package:barrr/services/cars_catalog.dart';
 import 'package:barrr/services/cloudinary_upload.dart';
 
 /// صفحة طلب فني — الخدمات وأنواع المركبات من كتالوج الأدمن (Firestore).
@@ -48,7 +49,6 @@ class TechnicianRequestForm extends StatefulWidget {
 
 class _TechnicianRequestFormState extends State<TechnicianRequestForm> {
   final _map = MapController();
-  final _vehicle = TextEditingController();
   final _note = TextEditingController();
   String? _year;
   final _landmark = TextEditingController();
@@ -59,12 +59,13 @@ class _TechnicianRequestFormState extends State<TechnicianRequestForm> {
   late String _addressLabel;
   var _inZone = true;
   ServiceItem? _selected;
+  CarOption? _car;
   VehicleType? _vehicleType;
   String? _imageUrl;
   var _pickingImage = false;
   var _submitting = false;
-  var _seededSelection = false;
   List<ServiceItem> _latestServices = const [];
+  List<VehicleType> _latestVehicles = const [];
 
   @override
   void initState() {
@@ -77,7 +78,6 @@ class _TechnicianRequestFormState extends State<TechnicianRequestForm> {
 
   @override
   void dispose() {
-    _vehicle.dispose();
     _note.dispose();
     _landmark.dispose();
     _phone.dispose();
@@ -90,20 +90,6 @@ class _TechnicianRequestFormState extends State<TechnicianRequestForm> {
     final filtered = filterServicesForEntry('technician', raw);
     final specific = filtered.where((s) => s.id != 'technician').toList();
     return specific.isNotEmpty ? specific : filtered;
-  }
-
-  /// نوع المركبة فقط يُملأ تلقائياً. نوع الفني يبقى فارغاً حتى يختاره الزبون.
-  void _ensureDefaults(List<VehicleType> vehicles) {
-    if (_seededSelection) return;
-    if (vehicles.isEmpty) return;
-    _seededSelection = true;
-    final nextVehicle = _vehicleType ?? vehicles.first;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      setState(() {
-        _vehicleType ??= nextVehicle;
-      });
-    });
   }
 
   ServiceItem? _serviceIn(List<ServiceItem> services) {
@@ -161,7 +147,6 @@ class _TechnicianRequestFormState extends State<TechnicianRequestForm> {
   Future<void> _submit() async {
     if (_submitting) return;
     final service = _serviceIn(_techServices(_latestServices));
-    final vehicleType = _vehicleType;
     if (service == null) {
       AppSnackBar.showError(context, 'اختر نوع الخدمة من القائمة');
       return;
@@ -172,6 +157,12 @@ class _TechnicianRequestFormState extends State<TechnicianRequestForm> {
       AppSnackBar.showError(context, 'اختر نوع الخدمة من القائمة');
       return;
     }
+    final car = _car;
+    if (car == null) {
+      AppSnackBar.showError(context, 'اختر السيارة');
+      return;
+    }
+    final vehicleType = resolveVehicleType(car, _vehicleType, _latestVehicles);
     if (vehicleType == null) {
       AppSnackBar.showError(context, 'اختر نوع المركبة');
       return;
@@ -189,15 +180,6 @@ class _TechnicianRequestFormState extends State<TechnicianRequestForm> {
     if (year.isEmpty) {
       AppSnackBar.showError(context, 'اختر سنة الصنع');
       return;
-    }
-
-    final vehicleRaw = _vehicle.text.trim();
-    var make = vehicleRaw;
-    var model = '';
-    final parts = vehicleRaw.split(RegExp(r'\s+'));
-    if (parts.length >= 2) {
-      make = parts.first;
-      model = parts.sublist(1).join(' ');
     }
 
     final landmark = _landmark.text.trim();
@@ -229,8 +211,10 @@ class _TechnicianRequestFormState extends State<TechnicianRequestForm> {
         commissionRate: service.commissionRate,
         partNote: combinedNote,
         partImageUrl: _imageUrl ?? '',
-        carMake: make,
-        carModel: model,
+        carMake: car.brandAr,
+        carModel: car.nameAr,
+        carBrandId: car.brandId,
+        carModelId: car.id,
         carYear: year,
         customerPhone: phone,
         providerKind: service.providerKind.firestoreValue,
@@ -279,7 +263,7 @@ class _TechnicianRequestFormState extends State<TechnicianRequestForm> {
                             vehicleSnap.data!.isEmpty)
                         ? seedVehicleTypes
                         : vehicleSnap.data!;
-                    _ensureDefaults(vehicles);
+                    _latestVehicles = vehicles;
 
                     if (serviceSnap.connectionState ==
                             ConnectionState.waiting &&
@@ -353,42 +337,24 @@ class _TechnicianRequestFormState extends State<TechnicianRequestForm> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
-                              const RequestFormLabel('نوع المركبة'),
-                              const SizedBox(height: 8),
-                              Wrap(
-                                spacing: 8,
-                                runSpacing: 8,
-                                children: [
-                                  for (final t in vehicles)
-                                    FilterChip(
-                                      label: Text(
-                                        t.nameAr,
-                                        style: const TextStyle(
-                                          color: AppColors.ink,
-                                          fontWeight: FontWeight.w700,
-                                          fontSize: 14,
-                                        ),
-                                      ),
-                                      selected: _vehicleType?.id == t.id,
-                                      showCheckmark: true,
-                                      checkmarkColor: AppColors.ink,
-                                      backgroundColor: AppColors.recessed,
-                                      selectedColor: AppColors.amber,
-                                      onSelected: (_) =>
-                                          setState(() => _vehicleType = t),
-                                    ),
-                                ],
-                              ),
-                              const SizedBox(height: 14),
-                              const RequestFormLabel('الشركة المصنعة ونوع الشركة'),
+                              const RequestFormLabel('السيارة'),
                               const SizedBox(height: 6),
-                              RequestIconField(
-                                controller: _vehicle,
-                                icon: Icons.directions_car_outlined,
-                                hint: 'نوع الشركة',
+                              CarPickerField(
+                                value: _car,
+                                onChanged: (car) => setState(() {
+                                  _car = car;
+                                  _vehicleType = null;
+                                }),
+                              ),
+                              RequestVehicleTypeField(
+                                car: _car,
+                                types: vehicles,
+                                value: _vehicleType,
+                                onChanged: (t) =>
+                                    setState(() => _vehicleType = t),
                               ),
                               const SizedBox(height: 12),
-                              const RequestFormLabel('سنة الصنع'),
+                              const RequestFormLabel('الموديل (سنة الصنع)'),
                               const SizedBox(height: 6),
                               CarYearDropdown(
                                 value: _year,

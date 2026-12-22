@@ -7,7 +7,9 @@ import 'package:barrr/features/notifications/notifications_screen.dart';
 import 'package:barrr/features/shared/field_ui.dart';
 import 'package:barrr/features/shared/osm_map.dart';
 import 'package:barrr/models/app_settings.dart';
+import 'package:barrr/models/vehicle_type.dart';
 import 'package:barrr/services/car_years_catalog.dart';
+import 'package:barrr/services/cars_catalog.dart';
 
 /// هل النقطة ضمن نطاق المدينة؟
 bool requestPointInZone(LatLng p, CityZone? zone) {
@@ -265,6 +267,323 @@ InputDecoration requestInputDecoration({required String hint}) {
   );
 }
 
+/// حقل اختيار السيارة: يفتح قائمة فيها بحث.
+class CarPickerField extends StatefulWidget {
+  const CarPickerField({
+    super.key,
+    required this.value,
+    required this.onChanged,
+    this.brandIds = const [],
+    this.enabled = true,
+    this.hint = 'اختر السيارة',
+    this.decoration,
+    this.loader = loadCars,
+  });
+
+  final CarOption? value;
+  final ValueChanged<CarOption> onChanged;
+
+  /// شركات الاختصاص المختار — فارغة = كل السيارات.
+  final List<String> brandIds;
+  final bool enabled;
+  final String hint;
+  final InputDecoration? decoration;
+  final Future<List<CarOption>> Function() loader;
+
+  @override
+  State<CarPickerField> createState() => _CarPickerFieldState();
+}
+
+class _CarPickerFieldState extends State<CarPickerField> {
+  @override
+  void initState() {
+    super.initState();
+    // تجهيز القائمة مسبقاً حتى تفتح فوراً.
+    if (widget.loader == loadCars) loadCars().ignore();
+  }
+
+  Future<void> _open() async {
+    FocusScope.of(context).unfocus();
+    final picked = await showModalBottomSheet<CarOption>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: Colors.white,
+      builder: (_) => _CarPickerSheet(
+        brandIds: widget.brandIds,
+        loader: widget.loader,
+      ),
+    );
+    if (picked != null && mounted) widget.onChanged(picked);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final value = widget.value;
+    return FormField<CarOption>(
+      key: ValueKey('car-${value?.id}-${value?.label}'),
+      initialValue: value,
+      validator: (v) => v == null ? 'اختر السيارة.' : null,
+      builder: (field) => InkWell(
+        onTap: widget.enabled ? _open : null,
+        borderRadius: BorderRadius.circular(12),
+        child: InputDecorator(
+          decoration: (widget.decoration ?? requestInputDecoration(hint: ''))
+              .copyWith(
+            errorText: field.errorText,
+            suffixIcon: const Icon(Icons.expand_more),
+          ),
+          child: Text(
+            value?.label ?? widget.hint,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 14,
+              color: value == null ? AppColors.inkSoft : AppColors.ink,
+              fontWeight: value == null ? FontWeight.w400 : FontWeight.w700,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _CarPickerSheet extends StatefulWidget {
+  const _CarPickerSheet({
+    required this.brandIds,
+    required this.loader,
+  });
+
+  final List<String> brandIds;
+  final Future<List<CarOption>> Function() loader;
+
+  @override
+  State<_CarPickerSheet> createState() => _CarPickerSheetState();
+}
+
+class _CarPickerSheetState extends State<_CarPickerSheet> {
+  final _text = TextEditingController();
+  late Future<List<CarOption>> _cars = widget.loader();
+  var _manual = false;
+
+  @override
+  void dispose() {
+    _text.dispose();
+    super.dispose();
+  }
+
+  void _submitManual() {
+    final raw = _text.text.trim();
+    if (raw.length < 2) return;
+    final car = splitVehicleMakeModel(raw);
+    Navigator.of(context)
+        .pop(CarOption.manual(make: car.make, model: car.model));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final media = MediaQuery.of(context);
+    return Padding(
+      padding: EdgeInsets.only(bottom: media.viewInsets.bottom),
+      child: SizedBox(
+        height: (media.size.height - media.viewInsets.bottom) * 0.85,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+              child: TextField(
+                controller: _text,
+                autofocus: _manual,
+                textInputAction:
+                    _manual ? TextInputAction.done : TextInputAction.search,
+                onChanged: (_) => setState(() {}),
+                onSubmitted: _manual ? (_) => _submitManual() : null,
+                decoration: requestInputDecoration(
+                  hint: _manual
+                      ? 'اكتب الشركة والسيارة، مثال: تويوتا كورولا'
+                      : 'ابحث عن سيارتك…',
+                ).copyWith(
+                  prefixIcon: Icon(_manual ? Icons.edit_outlined : Icons.search),
+                ),
+              ),
+            ),
+            if (_manual) ...[
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: FilledButton(
+                  onPressed:
+                      _text.text.trim().length < 2 ? null : _submitManual,
+                  child: const Text('اعتماد السيارة'),
+                ),
+              ),
+              TextButton(
+                onPressed: () => setState(() {
+                  _manual = false;
+                  _text.clear();
+                }),
+                child: const Text('الرجوع إلى القائمة'),
+              ),
+            ] else ...[
+              Expanded(
+                child: FutureBuilder<List<CarOption>>(
+                  future: _cars,
+                  builder: (context, snap) {
+                    if (snap.connectionState != ConnectionState.done) {
+                      return const Center(child: CircularProgressIndicator());
+                    }
+                    if (snap.hasError) {
+                      return Center(
+                        child: TextButton.icon(
+                          onPressed: () => setState(() {
+                            _cars = widget.loader();
+                          }),
+                          icon: const Icon(Icons.refresh, size: 18),
+                          label: const Text(
+                            'تعذر تحميل السيارات. إعادة المحاولة',
+                          ),
+                        ),
+                      );
+                    }
+                    final all = snap.data ?? const <CarOption>[];
+                    if (all.isEmpty) {
+                      return Center(
+                        child: Padding(
+                          padding: const EdgeInsets.all(20),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Text(
+                                'لا توجد سيارات في القائمة حالياً.\nاختر «سيارتي غير موجودة» بالأسفل لكتابتها.',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(color: AppColors.inkSoft),
+                              ),
+                              const SizedBox(height: 8),
+                              TextButton.icon(
+                                onPressed: () => setState(() {
+                                  _cars = widget.loader();
+                                }),
+                                icon: const Icon(Icons.refresh, size: 18),
+                                label: const Text('تحديث القائمة'),
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                    }
+                    final cars = filterCars(
+                      all,
+                      brandIds: widget.brandIds,
+                      query: _text.text,
+                    );
+                    if (cars.isEmpty) {
+                      return const Center(
+                        child: Text(
+                          'لا توجد سيارة مطابقة',
+                          style: TextStyle(color: AppColors.inkSoft),
+                        ),
+                      );
+                    }
+                    return ListView.builder(
+                      itemCount: cars.length,
+                      itemExtent: 52,
+                      itemBuilder: (context, i) => ListTile(
+                        title: Text(
+                          cars[i].label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        onTap: () => Navigator.of(context).pop(cars[i]),
+                      ),
+                    );
+                  },
+                ),
+              ),
+              const Divider(height: 1),
+              ListTile(
+                leading: const Icon(Icons.edit_outlined),
+                title: const Text('سيارتي غير موجودة'),
+                onTap: () => setState(() => _manual = true),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// نوع المركبة من السيارة نفسها، وإلا فما اختاره العميل.
+VehicleType? resolveVehicleType(
+  CarOption? car,
+  VehicleType? chosen,
+  List<VehicleType> types,
+) {
+  for (final id in [car?.vehicleTypeId, chosen?.id]) {
+    for (final t in types) {
+      if (t.id == id) return t;
+    }
+  }
+  return null;
+}
+
+/// يظهر فقط إذا لم يكن نوع السيارة المختارة معروفاً.
+class RequestVehicleTypeField extends StatelessWidget {
+  const RequestVehicleTypeField({
+    super.key,
+    required this.car,
+    required this.types,
+    required this.value,
+    required this.onChanged,
+  });
+
+  final CarOption? car;
+  final List<VehicleType> types;
+  final VehicleType? value;
+  final ValueChanged<VehicleType> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    if (car == null || resolveVehicleType(car, null, types) != null) {
+      return const SizedBox.shrink();
+    }
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const RequestFormLabel('نوع المركبة'),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final t in types)
+                FilterChip(
+                  label: Text(
+                    t.nameAr,
+                    style: const TextStyle(
+                      color: AppColors.ink,
+                      fontWeight: FontWeight.w700,
+                      fontSize: 14,
+                    ),
+                  ),
+                  selected: value?.id == t.id,
+                  showCheckmark: true,
+                  checkmarkColor: AppColors.ink,
+                  backgroundColor: AppColors.recessed,
+                  selectedColor: AppColors.amber,
+                  onSelected: (_) => onChanged(t),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 /// قائمة منسدلة لسنة الصنع (من كتالوج الأدمن أو 1885–2027).
 class CarYearDropdown extends StatefulWidget {
   const CarYearDropdown({
@@ -296,7 +615,6 @@ class _CarYearDropdownState extends State<CarYearDropdown> {
 
   Future<void> _load() async {
     final years = await loadCarYears();
-    if (!mounted) return;
     if (!mounted) return;
     setState(() {
       _years = years;

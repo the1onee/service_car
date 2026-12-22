@@ -292,7 +292,7 @@ class _WashRequestFormState extends State<WashRequestForm> {
                                 ],
                               ),
                               const SizedBox(height: 12),
-                              const RequestFormLabel('الشركة ونوع الشركة'),
+                              const RequestFormLabel('السيارة'),
                               const SizedBox(height: 6),
                               RequestIconField(
                                 controller: _vehicle,

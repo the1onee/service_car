@@ -6,11 +6,15 @@ class SpecialtyOption {
     required this.id,
     required this.nameAr,
     this.roles = const [],
+    this.brandIds = const [],
   });
 
   final String id;
   final String nameAr;
   final List<String> roles;
+
+  /// شركات السيارات لهذا الاختصاص — فارغة = كل السيارات.
+  final List<String> brandIds;
 }
 
 /// يحمّل اختصاصات الورش من كتالوج الأدمن.
@@ -47,6 +51,10 @@ Future<List<SpecialtyOption>> loadWorkshopSpecialties({String? role}) async {
         id: d.id,
         nameAr: (name != null && name.isNotEmpty) ? name : d.id,
         roles: roles,
+        brandIds: [
+          if (data['brandIds'] case final List<dynamic> raw)
+            ...raw.whereType<String>(),
+        ],
       ),
     );
   }

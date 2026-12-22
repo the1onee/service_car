@@ -116,6 +116,8 @@ service cloud.firestore {
           'commissionPercent',
           'commissionRate',
           'oilWorkshopTier',
+          'carBrandIds',
+          'carModelIds',
         ];
       }
       function keepsProtectedFields() {
@@ -140,7 +142,7 @@ service cloud.firestore {
           && request.resource.data.get('commissionPercent', 0) == 0
           && !request.resource.data.keys().hasAny([
             'adminLevel', 'adminPermissions', 'disabled', 'commissionRate',
-            'oilWorkshopTier'
+            'oilWorkshopTier', 'carBrandIds', 'carModelIds'
           ])
           // التطبيق المنشور يرسل ratingAvg=5. القيمة مثبتة، والتعديل لاحقاً ممنوع.
           && request.resource.data.get('ratingAvg', 5) == 5

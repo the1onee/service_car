@@ -3,6 +3,8 @@ class Cols {
   static const services = 'services';
   static const vehicleTypes = 'vehicleTypes';
   static const workshopSpecialties = 'workshopSpecialties';
+  static const carBrands = 'carBrands';
+  static const carModels = 'carModels';
   static const carYears = 'carYears';
   static const oilTypes = 'oilTypes';
   static const jobs = 'jobs';

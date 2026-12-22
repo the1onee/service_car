@@ -13,6 +13,7 @@ import 'package:barrr/features/shared/address_map_picker.dart';
 import 'package:barrr/features/shared/field_ui.dart';
 import 'package:barrr/models/app_user.dart';
 import 'package:barrr/models/service_item.dart';
+import 'package:barrr/services/cars_catalog.dart';
 import 'package:barrr/services/cloudinary_upload.dart';
 import 'package:barrr/services/specialties_catalog.dart';
 
@@ -41,7 +42,6 @@ class PartsOrderScreen extends StatefulWidget {
 
 class _PartsOrderScreenState extends State<PartsOrderScreen> {
   final _form = GlobalKey<FormState>();
-  final _vehicle = TextEditingController();
   final _partDetails = TextEditingController();
   String? _carYear;
   final _address = TextEditingController();
@@ -50,8 +50,8 @@ class _PartsOrderScreenState extends State<PartsOrderScreen> {
 
   LatLng? _pin;
   String? _partImageUrl;
-  String? _specialtyId;
-  String _specialtyAr = '';
+  SpecialtyOption? _specialty;
+  CarOption? _car;
   String? _partCondition;
   List<SpecialtyOption> _specialties = const [];
   var _loadingSpecialties = true;
@@ -85,11 +85,6 @@ class _PartsOrderScreenState extends State<PartsOrderScreen> {
         _specialtiesError = list.isEmpty
             ? 'لا توجد اختصاصات'
             : null;
-        if (_specialtyId != null &&
-            !list.any((s) => s.id == _specialtyId)) {
-          _specialtyId = null;
-          _specialtyAr = '';
-        }
       });
     } catch (e) {
       if (!mounted) return;
@@ -103,7 +98,6 @@ class _PartsOrderScreenState extends State<PartsOrderScreen> {
 
   @override
   void dispose() {
-    _vehicle.dispose();
     _partDetails.dispose();
     _address.dispose();
     _phone.dispose();
@@ -158,13 +152,15 @@ class _PartsOrderScreenState extends State<PartsOrderScreen> {
       );
       return;
     }
-    final specialtyId = _specialtyId;
-    if (specialtyId == null || specialtyId.isEmpty) {
+    final specialty = _specialty;
+    if (specialty == null) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('اختر اختصاص سيارتك.')),
       );
       return;
     }
+    final car = _car;
+    if (car == null) return;
     final partCondition = _partCondition;
     if (partCondition == null || partCondition.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -185,12 +181,6 @@ class _PartsOrderScreenState extends State<PartsOrderScreen> {
         geo: geo,
       );
 
-      final vehicle = _vehicle.text.trim();
-      final parts = vehicle.split(RegExp(r'\s+'));
-      final make = parts.isEmpty ? vehicle : parts.first;
-      final model =
-          parts.length <= 1 ? '' : parts.sublist(1).join(' ');
-
       final jobId = await scope.jobs.createJob(
         customerId: widget.profile.id,
         serviceId: widget.service.id,
@@ -202,14 +192,16 @@ class _PartsOrderScreenState extends State<PartsOrderScreen> {
         partCondition: partCondition,
         partNote: '',
         partImageUrl: _partImageUrl ?? '',
-        carMake: make,
-        carModel: model,
+        carMake: car.brandAr,
+        carModel: car.nameAr,
+        carBrandId: car.brandId,
+        carModelId: car.id,
         carYear: (_carYear ?? '').trim(),
         customerPhone: _phone.text.trim(),
         deliveryAddress: address,
         providerKind: 'workshop',
-        specialtyId: specialtyId,
-        specialtyAr: _specialtyAr,
+        specialtyId: specialty.id,
+        specialtyAr: specialty.nameAr,
       );
       // الطلب يُنشأ أصلاً بحالة dispatching؛ السيرفر يكمل التوزيع.
       // لا نعرض «تعذر بدء المطابقة» بعد إنشاء ناجح.
@@ -402,33 +394,33 @@ class _PartsOrderScreenState extends State<PartsOrderScreen> {
                               ),
                             ),
                           ] else
-                            DropdownButtonFormField<String>(
+                            DropdownButtonFormField<SpecialtyOption>(
                               // ignore: deprecated_member_use
-                              value: _specialtyId,
+                              value: _specialty,
                               decoration: _fieldDeco(hint: 'اختر الاختصاص'),
                               items: _specialties
                                   .map(
                                     (s) => DropdownMenuItem(
-                                      value: s.id,
+                                      value: s,
                                       child: Text(s.nameAr),
                                     ),
                                   )
                                   .toList(),
                               onChanged: (v) {
-                                var name = '';
-                                for (final s in _specialties) {
-                                  if (s.id == v) {
-                                    name = s.nameAr;
-                                    break;
-                                  }
-                                }
                                 setState(() {
-                                  _specialtyId = v;
-                                  _specialtyAr = name;
+                                  _specialty = v;
+                                  final brands = v?.brandIds ?? const [];
+                                  final car = _car;
+                                  if (car != null &&
+                                      !car.isManual &&
+                                      brands.isNotEmpty &&
+                                      !brands.contains(car.brandId)) {
+                                    _car = null;
+                                  }
                                 });
                               },
                               validator: (v) =>
-                                  v == null || v.isEmpty ? 'اختر الاختصاص.' : null,
+                                  v == null ? 'اختر الاختصاص.' : null,
                             ),
                           if (_specialtiesError != null &&
                               _specialties.isNotEmpty)
@@ -443,19 +435,19 @@ class _PartsOrderScreenState extends State<PartsOrderScreen> {
                               ),
                             ),
                           const SizedBox(height: 12),
-                          const RequestFormLabel('المركبة'),
-                          TextFormField(
-                            controller: _vehicle,
-                            textInputAction: TextInputAction.next,
-                            decoration: _fieldDeco(
-                              hint: 'مثال: هيونداي سنتافي، تويوتا كورولا',
-                            ),
-                            validator: (v) => (v ?? '').trim().isEmpty
-                                ? 'أدخل الشركة ونوع الشركة.'
-                                : null,
+                          const RequestFormLabel('السيارة'),
+                          CarPickerField(
+                            value: _car,
+                            onChanged: (car) => setState(() => _car = car),
+                            brandIds: _specialty?.brandIds ?? const [],
+                            enabled: _specialty != null,
+                            hint: _specialty == null
+                                ? 'اختر الاختصاص أولاً'
+                                : 'اختر السيارة',
+                            decoration: _fieldDeco(),
                           ),
                           const SizedBox(height: 12),
-                          const RequestFormLabel('سنة الصنع'),
+                          const RequestFormLabel('الموديل (سنة الصنع)'),
                           CarYearDropdown(
                             value: _carYear,
                             onChanged: (v) => setState(() => _carYear = v),

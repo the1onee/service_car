@@ -16,6 +16,7 @@ import 'package:barrr/models/app_user.dart';
 import 'package:barrr/models/oil_type.dart';
 import 'package:barrr/models/service_item.dart';
 import 'package:barrr/models/vehicle_type.dart';
+import 'package:barrr/services/cars_catalog.dart';
 
 /// صفحة طلب تبديل زيت متنقل — أنواع المركبات والزيوت من الأدمن.
 class OilRequestForm extends StatefulWidget {
@@ -50,7 +51,6 @@ class OilRequestForm extends StatefulWidget {
 
 class _OilRequestFormState extends State<OilRequestForm> {
   final _map = MapController();
-  final _vehicle = TextEditingController();
   final _landmark = TextEditingController();
   String? _year;
   final _phone = TextEditingController();
@@ -58,13 +58,13 @@ class _OilRequestFormState extends State<OilRequestForm> {
   late LatLng _pin;
   late String _addressLabel;
   var _inZone = true;
+  CarOption? _car;
   VehicleType? _vehicleType;
   OilType? _oil;
   var _cylinders = 4;
   var _liters = 4.5;
   var _includeFilter = true;
   var _submitting = false;
-  var _seededVehicle = false;
   var _seededOil = false;
 
   @override
@@ -78,22 +78,10 @@ class _OilRequestFormState extends State<OilRequestForm> {
 
   @override
   void dispose() {
-    _vehicle.dispose();
     _landmark.dispose();
     _phone.dispose();
     _map.dispose();
     super.dispose();
-  }
-
-  void _ensureVehicle(List<VehicleType> vehicles) {
-    if (_seededVehicle) return;
-    if (vehicles.isEmpty) return;
-    _seededVehicle = true;
-    final next = _vehicleType ?? vehicles.first;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || _vehicleType != null) return;
-      setState(() => _vehicleType = next);
-    });
   }
 
   void _ensureOil(List<OilType> oils) {
@@ -161,9 +149,17 @@ class _OilRequestFormState extends State<OilRequestForm> {
     return null;
   }
 
-  Future<void> _submit(ServiceItem oilService) async {
+  Future<void> _submit(
+    ServiceItem oilService,
+    List<VehicleType> vehicles,
+  ) async {
     if (_submitting) return;
-    final vehicleType = _vehicleType;
+    final car = _car;
+    if (car == null) {
+      AppSnackBar.showError(context, 'اختر السيارة');
+      return;
+    }
+    final vehicleType = resolveVehicleType(car, _vehicleType, vehicles);
     if (vehicleType == null) {
       AppSnackBar.showError(context, 'اختر نوع المركبة');
       return;
@@ -186,15 +182,6 @@ class _OilRequestFormState extends State<OilRequestForm> {
     if (year.isEmpty) {
       AppSnackBar.showError(context, 'اختر سنة الصنع');
       return;
-    }
-
-    final vehicleRaw = _vehicle.text.trim();
-    var make = vehicleRaw;
-    var model = '';
-    final parts = vehicleRaw.split(RegExp(r'\s+'));
-    if (parts.length >= 2) {
-      make = parts.first;
-      model = parts.sublist(1).join(' ');
     }
 
     final landmark = _landmark.text.trim();
@@ -228,8 +215,10 @@ class _OilRequestFormState extends State<OilRequestForm> {
         commissionRate: oilService.commissionRate,
         partName: oil.nameAr,
         partNote: note,
-        carMake: make,
-        carModel: model,
+        carMake: car.brandAr,
+        carModel: car.nameAr,
+        carBrandId: car.brandId,
+        carModelId: car.id,
         carYear: year,
         customerPhone: phone,
         providerKind: 'oilWorkshop',
@@ -284,7 +273,6 @@ class _OilRequestFormState extends State<OilRequestForm> {
                         ? seedVehicleTypes
                         : vehicleSnap.data!;
                     final oils = oilSnap.data ?? const <OilType>[];
-                    _ensureVehicle(vehicles);
                     _ensureOil(oils);
                     _syncSelectedOil(oils);
                     final selectedOil = _oil != null &&
@@ -301,67 +289,28 @@ class _OilRequestFormState extends State<OilRequestForm> {
                             children: [
                               requestStepHeader(1, 'المركبة'),
                               const SizedBox(height: 10),
-                              const RequestFormLabel('نوع المركبة'),
-                              const SizedBox(height: 8),
-                              Wrap(
-                                spacing: 8,
-                                runSpacing: 8,
-                                children: [
-                                  for (final t in vehicles)
-                                    FilterChip(
-                                      label: Text(
-                                        t.nameAr,
-                                        style: const TextStyle(
-                                          color: AppColors.ink,
-                                          fontWeight: FontWeight.w700,
-                                          fontSize: 14,
-                                        ),
-                                      ),
-                                      selected: _vehicleType?.id == t.id,
-                                      showCheckmark: true,
-                                      checkmarkColor: AppColors.ink,
-                                      backgroundColor: AppColors.recessed,
-                                      selectedColor: AppColors.amber,
-                                      onSelected: (_) =>
-                                          setState(() => _vehicleType = t),
-                                    ),
-                                ],
+                              const RequestFormLabel('السيارة'),
+                              const SizedBox(height: 6),
+                              CarPickerField(
+                                value: _car,
+                                onChanged: (car) => setState(() {
+                                  _car = car;
+                                  _vehicleType = null;
+                                }),
+                              ),
+                              RequestVehicleTypeField(
+                                car: _car,
+                                types: vehicles,
+                                value: _vehicleType,
+                                onChanged: (t) =>
+                                    setState(() => _vehicleType = t),
                               ),
                               const SizedBox(height: 12),
-                              Row(
-                                children: [
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.stretch,
-                                      children: [
-                                        const RequestFormLabel('الشركة ونوع الشركة'),
-                                        const SizedBox(height: 6),
-                                        RequestIconField(
-                                          controller: _vehicle,
-                                          icon: Icons.directions_car_outlined,
-                                          hint: 'نوع الشركة',
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                  const SizedBox(width: 10),
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.stretch,
-                                      children: [
-                                        const RequestFormLabel('سنة الصنع'),
-                                        const SizedBox(height: 6),
-                                        CarYearDropdown(
-                                          value: _year,
-                                          onChanged: (v) =>
-                                              setState(() => _year = v),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ],
+                              const RequestFormLabel('الموديل (سنة الصنع)'),
+                              const SizedBox(height: 6),
+                              CarYearDropdown(
+                                value: _year,
+                                onChanged: (v) => setState(() => _year = v),
                               ),
                               const SizedBox(height: 14),
                               const RequestFormLabel('سعة المحرك'),
@@ -580,7 +529,7 @@ class _OilRequestFormState extends State<OilRequestForm> {
                             enabled: vehicles.isNotEmpty && oils.isNotEmpty,
                             label: 'إرسال الطلب لأقرب فني زيوت',
                             icon: Icons.oil_barrel,
-                            onPressed: () => _submit(oilService),
+                            onPressed: () => _submit(oilService, vehicles),
                           ),
                       ],
                     );
