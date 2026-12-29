@@ -20,6 +20,7 @@ class OilJobDetailsCard extends StatelessWidget {
     this.distanceKm,
     this.compact = false,
     this.showPhone = false,
+    this.brief = false,
   });
 
   factory OilJobDetailsCard.fromJob(
@@ -45,6 +46,7 @@ class OilJobDetailsCard extends StatelessWidget {
   factory OilJobDetailsCard.fromOffer(
     JobOffer offer, {
     bool compact = false,
+    bool brief = false,
   }) {
     return OilJobDetailsCard(
       oilTypeName: offer.oilDisplayTitle,
@@ -57,6 +59,7 @@ class OilJobDetailsCard extends StatelessWidget {
       partNote: offer.partNote,
       distanceKm: offer.distanceKm,
       compact: compact,
+      brief: brief,
     );
   }
 
@@ -72,6 +75,7 @@ class OilJobDetailsCard extends StatelessWidget {
   final double? distanceKm;
   final bool compact;
   final bool showPhone;
+  final bool brief;
 
   bool get _hasStructured =>
       oilTypeName.trim().isNotEmpty ||
@@ -89,35 +93,47 @@ class OilJobDetailsCard extends StatelessWidget {
     }
 
     addRow('نوع الزيت', oilTypeName);
-    addRow('نوع المركبة', vehicleTypeTitle ?? '');
-    addRow('السيارة', carSummary);
-    if (cylinders > 0) addRow('السلندر', '$cylinders');
-    if (liters > 0) addRow('الكمية المتوقعة', '${liters.toStringAsFixed(1)} لتر');
-    if (_hasStructured || includeOilFilter) {
-      addRow('فلتر الزيت (السيفون)', includeOilFilter ? 'نعم' : 'لا');
+    if (brief) {
+      final car = carSummary.trim().isNotEmpty
+          ? carSummary
+          : (vehicleTypeTitle ?? '');
+      addRow('السيارة', car);
+      addRow('فلتر الزيت', includeOilFilter ? 'نعم' : 'لا');
+    } else {
+      addRow('نوع المركبة', vehicleTypeTitle ?? '');
+      addRow('السيارة', carSummary);
+      if (cylinders > 0) addRow('السلندر', '$cylinders');
+      if (liters > 0) {
+        addRow('الكمية المتوقعة', '${liters.toStringAsFixed(1)} لتر');
+      }
+      if (_hasStructured || includeOilFilter) {
+        addRow('فلتر الزيت (السيفون)', includeOilFilter ? 'نعم' : 'لا');
+      }
+      addRow('علامة دالة', landmark);
+      if (distanceKm != null) {
+        addRow('المسافة التقريبية', '${distanceKm!.toStringAsFixed(1)} كم');
+      }
+      if (showPhone) addRow('هاتف العميل', customerPhone);
     }
-    addRow('علامة دالة', landmark);
-    if (distanceKm != null) {
-      addRow('المسافة التقريبية', '${distanceKm!.toStringAsFixed(1)} كم');
-    }
-    if (showPhone) addRow('هاتف العميل', customerPhone);
 
-    if (rows.isEmpty && partNote.trim().isNotEmpty) {
-      rows.add(
-        Text(
-          partNote.trim(),
-          style: const TextStyle(fontSize: 13, height: 1.45),
-        ),
-      );
-    } else if (!_hasStructured &&
-        partNote.trim().isNotEmpty &&
-        oilTypeName.trim().isEmpty) {
-      rows.add(
-        Text(
-          partNote.trim(),
-          style: const TextStyle(fontSize: 13, height: 1.45),
-        ),
-      );
+    if (!brief) {
+      if (rows.isEmpty && partNote.trim().isNotEmpty) {
+        rows.add(
+          Text(
+            partNote.trim(),
+            style: const TextStyle(fontSize: 13, height: 1.45),
+          ),
+        );
+      } else if (!_hasStructured &&
+          partNote.trim().isNotEmpty &&
+          oilTypeName.trim().isEmpty) {
+        rows.add(
+          Text(
+            partNote.trim(),
+            style: const TextStyle(fontSize: 13, height: 1.45),
+          ),
+        );
+      }
     }
 
     if (rows.isEmpty) return const SizedBox.shrink();

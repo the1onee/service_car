@@ -20,6 +20,7 @@ import android.view.Gravity
 import android.view.View
 import android.view.WindowInsetsController
 import android.view.WindowManager
+import android.webkit.WebView
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
@@ -84,6 +85,7 @@ class ProviderOfferActivity : Activity() {
         offerWatch?.remove()
         offerWatch = null
         handler.removeCallbacksAndMessages(null)
+        destroyDetailMaps()
         ProviderAlerts.onIncomingDestroyed(this)
         super.onDestroy()
     }
@@ -167,10 +169,10 @@ class ProviderOfferActivity : Activity() {
         offerDoc = doc
         title.text = lockScreenTitle(target, doc)
         val rows = describe(doc)
-        if (rows.isNotEmpty()) {
-            details.removeAllViews()
-            rows.forEach { (label, value) -> addDetail(label, value) }
-        }
+        destroyDetailMaps()
+        details.removeAllViews()
+        if (isTowOffer(doc)) addTowMap(doc)
+        rows.forEach { (label, value) -> addDetail(label, value) }
     }
 
     private fun lockScreenTitle(target: ProviderAlerts.Incoming, doc: DocumentSnapshot?): String {
@@ -201,6 +203,15 @@ class ProviderOfferActivity : Activity() {
         }
         val warrantyDays = (doc.get("warrantyDays") as? Number)?.toInt()?.takeIf { it > 0 }
         val warranty = text("warrantyNote").ifEmpty { warrantyDays?.let { "$it يوم" }.orEmpty() }
+        val oil = text("serviceId") == "oil" || text("providerKind") == "oilWorkshop"
+        if (oil) {
+            return listOf(
+                "السعر" to (amount?.let { "${grouped(it)} د.ع" } ?: ""),
+                "الزيت" to text("oilTypeName").ifEmpty { text("partName") },
+                "السيارة" to car.ifEmpty { text("vehicleTypeTitle") },
+                "الفلتر" to if (doc.getBoolean("includeOilFilter") == true) "نعم" else "لا",
+            ).filter { it.second.isNotEmpty() }
+        }
         return listOf(
             "السعر" to (amount?.let { "${grouped(it)} د.ع" } ?: ""),
             "المزوّد" to if (incoming?.offer?.kind == "quote") text("technicianName") else "",
@@ -215,6 +226,70 @@ class ProviderOfferActivity : Activity() {
             "ملاحظة" to text("partNote"),
             "المسافة" to (distance?.let { "${"%.1f".format(it)} كم" } ?: ""),
         ).filter { it.second.isNotEmpty() }
+    }
+
+    private fun isTowOffer(doc: DocumentSnapshot): Boolean {
+        val serviceId = doc.getString("serviceId")?.trim().orEmpty()
+            .ifEmpty { incoming?.serviceId?.trim().orEmpty() }
+        return serviceId == "towing"
+    }
+
+    private fun addTowMap(doc: DocumentSnapshot) {
+        val pickup = doc.getGeoPoint("approxLocation") ?: doc.getGeoPoint("pickupLocation")
+        val dropoff = doc.getGeoPoint("dropoffLocation")
+        if (pickup == null && dropoff == null) return
+        val web = WebView(this).apply {
+            settings.javaScriptEnabled = true
+            settings.domStorageEnabled = true
+            setBackgroundColor(OUTLINE)
+            loadDataWithBaseURL(
+                "https://tile.openstreetmap.org",
+                towMapHtml(
+                    pickup?.latitude,
+                    pickup?.longitude,
+                    dropoff?.latitude,
+                    dropoff?.longitude,
+                ),
+                "text/html",
+                "utf-8",
+                null,
+            )
+        }
+        details.addView(
+            web,
+            LinearLayout.LayoutParams(MATCH, dp(180)).apply {
+                topMargin = dp(4)
+                bottomMargin = dp(8)
+            },
+        )
+    }
+
+    private fun towMapHtml(
+        pickupLat: Double?,
+        pickupLng: Double?,
+        dropLat: Double?,
+        dropLng: Double?,
+    ): String {
+        fun point(lat: Double?, lng: Double?) =
+            if (lat == null || lng == null) "null" else "[$lat,$lng]"
+        return """
+            <!DOCTYPE html><html><head>
+            <meta name="viewport" content="width=device-width, initial-scale=1">
+            <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+            <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+            <style>html,body,#m{height:100%;margin:0;background:#e2e8f0}</style>
+            </head><body><div id="m"></div><script>
+            var pickup=${point(pickupLat, pickupLng)};
+            var dropoff=${point(dropLat, dropLng)};
+            var map=L.map('m',{zoomControl:false,attributionControl:false});
+            L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19}).addTo(map);
+            var pts=[];
+            if(pickup){L.circleMarker(pickup,{radius:8,color:'#d97706',fillColor:'#f59e0b',fillOpacity:1}).addTo(map);pts.push(pickup);}
+            if(dropoff){L.circleMarker(dropoff,{radius:8,color:'#0f172a',fillColor:'#334155',fillOpacity:1}).addTo(map);pts.push(dropoff);}
+            if(pts.length===1){map.setView(pts[0],14);}
+            else if(pts.length>1){L.polyline(pts,{color:'#0f172a',weight:4}).addTo(map);map.fitBounds(pts,{padding:[18,18]});}
+            </script></body></html>
+        """.trimIndent()
     }
 
     private fun submit() {
@@ -291,6 +366,13 @@ class ProviderOfferActivity : Activity() {
         setTextColor(color)
         typeface = if (heavy) bold else regular
         includeFontPadding = false
+    }
+
+    private fun destroyDetailMaps() {
+        if (!this::details.isInitialized) return
+        for (i in 0 until details.childCount) {
+            (details.getChildAt(i) as? WebView)?.destroy()
+        }
     }
 
     private fun addDetail(name: String, value: String) {

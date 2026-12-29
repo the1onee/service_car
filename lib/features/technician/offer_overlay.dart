@@ -785,14 +785,6 @@ class _OfferCardState extends State<_OfferCard> {
                                       color: AppColors.amberDeep,
                                     ),
                                   ),
-                                  const SizedBox(height: 2),
-                                  Text(
-                                    offer.oilDisplayTitle,
-                                    style: const TextStyle(
-                                      color: AppColors.amberDeep,
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                                  ),
                                 ],
                               )
                             : Text(
@@ -853,8 +845,9 @@ class _OfferCardState extends State<_OfferCard> {
                       dropoffLabel: offer.dropoffLabel.trim().isNotEmpty
                           ? offer.dropoffLabel
                           : (job?.dropoffLabel ?? ''),
-                      pickupLocation:
-                          offer.pickupLocation ?? offer.approxLocation,
+                      pickupLocation: offer.pickupLocation ??
+                          offer.approxLocation ??
+                          job?.approxLocation,
                       dropoffLocation:
                           offer.dropoffLocation ?? job?.dropoffLocation,
                       vehicleTypeTitle:
@@ -872,22 +865,28 @@ class _OfferCardState extends State<_OfferCard> {
                   else if (wash)
                     WashJobDetailsCard.fromOffer(offer, compact: true)
                   else if (oil)
-                    OilJobDetailsCard.fromOffer(offer, compact: true)
+                    OilJobDetailsCard.fromOffer(
+                      offer,
+                      compact: true,
+                      brief: true,
+                    )
                   else if (parts)
                     PartsJobDetailsCard.fromOffer(offer, compact: true)
                   else
                     TechJobDetailsCard.fromOffer(offer, compact: true),
-                  const SizedBox(height: 10),
-                  Text(
-                    _openEnded
-                        ? 'أرسل سعرك متى جاهز. الموقع والهاتف يظهران بعد قبول العميل.'
-                        : 'الموقع تقريبي ورقم الهاتف مخفي حتى يقبل العميل.',
-                    style: const TextStyle(
-                      fontSize: 12,
-                      color: AppColors.inkSoft,
-                      height: 1.4,
+                  if (!oil) ...[
+                    const SizedBox(height: 10),
+                    Text(
+                      _openEnded
+                          ? 'أرسل سعرك متى جاهز. الموقع والهاتف يظهران بعد قبول العميل.'
+                          : 'الموقع تقريبي ورقم الهاتف مخفي حتى يقبل العميل.',
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: AppColors.inkSoft,
+                        height: 1.4,
+                      ),
                     ),
-                  ),
+                  ],
                   const SizedBox(height: 12),
                   TextField(
                     controller: _price,
