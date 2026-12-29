@@ -14,6 +14,7 @@ import 'package:barrr/models/oil_type.dart';
 import 'package:barrr/models/vehicle_type.dart';
 import 'package:barrr/models/wallet_entry.dart';
 import 'package:barrr/models/wallet_top_up.dart';
+import 'package:barrr/services/cars_catalog.dart';
 
 enum OnlineBlock { none, pending, rejected, lowBalance, locationRequired }
 
@@ -245,6 +246,13 @@ class UserRepository {
       'address': address,
       'geo': geo,
       'geoUpdatedAt': FieldValue.serverTimestamp(),
+    }, SetOptions(merge: true));
+  }
+
+  /// يحفظ آخر سيارة للعميل — كتابة صغيرة لا تؤخر الطلب.
+  Future<void> setSavedCar(String uid, SavedCustomerCar car) {
+    return _userRef(uid).set({
+      'savedCar': car.toMap(),
     }, SetOptions(merge: true));
   }
 

@@ -65,11 +65,11 @@ class _TechnicianHomeState extends State<TechnicianHome>
   var _acceptedWatchPrimed = false;
   Job? _activeJob;
   var _activeJobLoaded = false;
-  var _showOfferQueue = false;
   CityZone? _zone;
   var _booted = false;
   var _tab = 0;
   var _haveLiveGeo = false;
+  var _activationPrompted = false;
   final _geoThrottle = GeoWriteThrottle();
   VoidCallback? _fcmFocusListener;
   FcmService? _fcm;
@@ -128,9 +128,6 @@ class _TechnicianHomeState extends State<TechnicianHome>
       setState(() {
         _activeJob = job;
         _activeJobLoaded = true;
-        if (jobBlocksIncomingOffers(job)) {
-          _showOfferQueue = false;
-        }
       });
       _offerFocus?.retry();
     });
@@ -142,7 +139,6 @@ class _TechnicianHomeState extends State<TechnicianHome>
       canOpen: () => _activeJobLoaded &&
           !jobBlocksIncomingOffers(_activeJob),
       onOpen: (_, __) => setState(() {
-        _showOfferQueue = true;
         _tab = 0;
       }),
       onInteractionEnded: _refreshOfferQueue,
@@ -162,6 +158,7 @@ class _TechnicianHomeState extends State<TechnicianHome>
     scope.fcm.focusJobId.addListener(_fcmFocusListener!);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _fcmFocusListener?.call();
+      unawaited(_maybePromptActivation());
     });
     _acceptedJobsSub =
         scope.jobs.watchRecentForTechnician(widget.profile.id).listen(
@@ -197,7 +194,6 @@ class _TechnicianHomeState extends State<TechnicianHome>
         setState(() {
           if (!focus.isInteracting) {
             _tab = 0;
-            _showOfferQueue = false;
           }
         });
         AppSnackBar.showSuccess(
@@ -210,10 +206,19 @@ class _TechnicianHomeState extends State<TechnicianHome>
     unawaited(_boot(scope));
   }
 
+  Future<void> _maybePromptActivation() async {
+    if (_activationPrompted || !mounted) return;
+    _activationPrompted = true;
+    await promptProviderActivationIfNeeded(
+      context: context,
+      user: widget.profile,
+      ensureSavedLocation: _ensureSavedLocation,
+    );
+  }
+
   void _refreshOfferQueue() {
-    setState(() {
-      if (_liveOffers.isEmpty) _showOfferQueue = false;
-    });
+    if (!mounted) return;
+    setState(() {});
   }
 
   void _closeOffer(String id) {
@@ -441,8 +446,6 @@ class _TechnicianHomeState extends State<TechnicianHome>
           userStream: userStream,
           activeJobStream: _activeJobStream!,
           liveOffers: _liveOffers,
-          showOfferQueue:
-              _showOfferQueue && !jobBlocksIncomingOffers(_activeJob),
           focusedOffer: _offerFocus!.focus,
           onCloseOffer: _closeOffer,
           onOfferInteraction: _offerFocus!.setInteracting,
@@ -472,7 +475,6 @@ class _TechnicianHomeState extends State<TechnicianHome>
                 color: const Color(0xFFFFF4D6),
                 child: InkWell(
                   onTap: () => setState(() {
-                    _showOfferQueue = true;
                     _tab = 0;
                   }),
                   child: Padding(
@@ -589,7 +591,6 @@ class _TechnicianMapTab extends StatelessWidget {
     required this.userStream,
     required this.activeJobStream,
     required this.liveOffers,
-    required this.showOfferQueue,
     required this.focusedOffer,
     required this.onCloseOffer,
     required this.onOfferInteraction,
@@ -607,7 +608,6 @@ class _TechnicianMapTab extends StatelessWidget {
   final Stream<AppUser?> userStream;
   final Stream<Job?> activeJobStream;
   final List<JobOffer> liveOffers;
-  final bool showOfferQueue;
   final ({String id, int revision})? focusedOffer;
   final ValueChanged<String> onCloseOffer;
   final void Function(String, bool) onOfferInteraction;
@@ -843,7 +843,9 @@ class _TechnicianMapTab extends StatelessWidget {
                             activeJob: job,
                             panelBuilder: (active) =>
                                 TechJobPanel(job: active, me: me),
-                            idlePanel: Padding(
+                            idlePanel: liveOffers.isNotEmpty
+                                ? const SizedBox.shrink()
+                                : Padding(
                               padding: const EdgeInsets.fromLTRB(
                                 16,
                                 0,
@@ -886,8 +888,7 @@ class _TechnicianMapTab extends StatelessWidget {
                     );
                   },
                 ),
-                if (showOfferQueue &&
-                    liveOffers.isNotEmpty &&
+                if (liveOffers.isNotEmpty &&
                     !jobBlocksIncomingOffers(job))
                   Positioned.fill(
                     child: OfferOverlay(

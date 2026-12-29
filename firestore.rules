@@ -118,6 +118,7 @@ service cloud.firestore {
           'oilWorkshopTier',
           'carBrandIds',
           'carModelIds',
+          'coverageManual',
         ];
       }
       function keepsProtectedFields() {
@@ -293,6 +294,17 @@ service cloud.firestore {
           && request.resource.data.technicianId == null
           && request.resource.data.status in ['dispatching', 'noTechnician']
           && jobDiffKeys().hasOnly(['status', 'dispatchRound', 'offerIds', 'windowSeconds', 'expiresAt']);
+      }
+
+      // إيقاظ مراقب السيرفر دون تغيير حالة الطلب. التطبيق يكتب هذا الحقل
+      // عندما يفشل POST /api/jobs/:id/dispatch.
+      function customerDispatchPing() {
+        return isCustomer()
+          && resource.data.technicianId == null
+          && request.resource.data.technicianId == null
+          && resource.data.status in ['dispatching', 'offerPending', 'noTechnician']
+          && request.resource.data.status == resource.data.status
+          && jobDiffKeys().hasOnly(['dispatchPingAt']);
       }
 
       function customerComparing() {
@@ -508,6 +520,7 @@ service cloud.firestore {
         || adminCanRead('orders') || adminCanRead('ratings') || adminCanRead('reports');
       allow update: if claimingOpenJob()
         || customerRedispatch()
+        || customerDispatchPing()
         || customerComparing()
         || customerAssignOffer()
         || customerAcceptQuote()
@@ -565,14 +578,8 @@ service cloud.firestore {
 
       allow read: if isOwner(resource.data.technicianId) || isOwner(jobCustomerId())
         || adminCanRead('orders');
-      // المزود ينشئ/يملك عرضه فقط. التوزيع من السيرفر.
-      allow create: if adminCanWrite('orders')
-        || (signedIn()
-        && request.resource.data.jobId is string
-        && request.resource.data.technicianId is string
-        && request.resource.data.status in ['pending', 'submitted']
-        && isProviderRole()
-        && isOwner(request.resource.data.technicianId));
+      // التوزيع من السيرفر (Admin SDK) أو الأدمن يدوياً. المزود لا ينشئ عرضاً بنفسه.
+      allow create: if adminCanWrite('orders');
       // الفني الفائز يغلق عروض الباقين (حالة فقط) بعد ما يُسند الطلب له.
       function winnerClosingOffer() {
         return isProviderRole()

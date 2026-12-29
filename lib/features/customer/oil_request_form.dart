@@ -74,6 +74,11 @@ class _OilRequestFormState extends State<OilRequestForm> {
     _addressLabel = widget.addressLabel;
     _inZone = widget.inZone;
     _phone.text = widget.profile.phone;
+    final saved = widget.profile.savedCar;
+    if (saved != null) {
+      _car = saved.toCar();
+      if (saved.year.isNotEmpty) _year = saved.year;
+    }
   }
 
   @override
@@ -231,6 +236,17 @@ class _OilRequestFormState extends State<OilRequestForm> {
       );
       unawaited(
         scope.dispatch.dispatch(jobId).timeout(const Duration(seconds: 12)),
+      );
+      unawaited(
+        scope.users.setSavedCar(
+          widget.profile.id,
+          SavedCustomerCar.fromCar(
+            car,
+            year: year,
+            vehicleTypeId: vehicleType.id,
+            specialtyId: widget.profile.savedCar?.specialtyId ?? '',
+          ),
+        ),
       );
       if (!mounted) return;
       widget.onSubmitted();

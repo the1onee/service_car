@@ -165,11 +165,25 @@ class ProviderOfferActivity : Activity() {
         }
         if (doc == null) return
         offerDoc = doc
-        doc.getString("serviceTitle")?.takeIf(String::isNotBlank)?.let { title.text = it }
+        title.text = lockScreenTitle(target, doc)
         val rows = describe(doc)
         if (rows.isNotEmpty()) {
             details.removeAllViews()
             rows.forEach { (label, value) -> addDetail(label, value) }
+        }
+    }
+
+    private fun lockScreenTitle(target: ProviderAlerts.Incoming, doc: DocumentSnapshot?): String {
+        val fromPush = target.title.trim()
+        if (fromPush.isNotEmpty()) return fromPush
+        val serviceId = target.serviceId.trim().ifEmpty { doc?.getString("serviceId")?.trim().orEmpty() }
+        return when (serviceId) {
+            "towing" -> "طلب سطحة"
+            "wash" -> "طلب غسيل"
+            "oil" -> "طلب تبديل زيت"
+            "parts" -> "طلب قطعة"
+            "paint" -> "طلب دهان"
+            else -> doc?.getString("serviceTitle")?.trim()?.takeIf(String::isNotEmpty) ?: "طلب خدمة"
         }
     }
 

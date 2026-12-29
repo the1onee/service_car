@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:barrr/core/constants.dart';
 import 'package:barrr/core/phone.dart';
 import 'package:barrr/legal/role_terms.dart';
+import 'package:barrr/services/cars_catalog.dart';
 
 enum UserRole { customer, technician, workshop, oilWorkshop, paintShop, admin }
 
@@ -40,6 +41,7 @@ class AppUser {
     this.yearFrom,
     this.yearTo,
     this.termsAcceptedVersion = '',
+    this.savedCar,
   });
 
   final String id;
@@ -94,6 +96,9 @@ class AppUser {
 
   /// آخر نسخة شروط استخدام وافق عليها المستخدم.
   final String termsAcceptedVersion;
+
+  /// آخر سيارة طلب بها العميل — تُعرض في الطلب التالي.
+  final SavedCustomerCar? savedCar;
 
   bool get hasAcceptedCurrentTerms =>
       termsAcceptedVersion.trim() == RoleTerms.versionFor(role);
@@ -195,6 +200,7 @@ class AppUser {
         if (yearTo != null) 'yearTo': yearTo,
         if (termsAcceptedVersion.isNotEmpty)
           'termsAcceptedVersion': termsAcceptedVersion,
+        if (savedCar != null) 'savedCar': savedCar!.toMap(),
       };
 
   factory AppUser.fromDoc(DocumentSnapshot<Map<String, dynamic>> doc) {
@@ -255,6 +261,7 @@ class AppUser {
       yearFrom: (d['yearFrom'] as num?)?.round(),
       yearTo: (d['yearTo'] as num?)?.round(),
       termsAcceptedVersion: d['termsAcceptedVersion'] as String? ?? '',
+      savedCar: SavedCustomerCar.tryParse(d['savedCar']),
     );
   }
 
@@ -309,6 +316,7 @@ class AppUser {
     VerificationStatus? verificationStatus,
     double? walletBalance,
     String? termsAcceptedVersion,
+    SavedCustomerCar? savedCar,
   }) {
     return AppUser(
       id: id,
@@ -339,6 +347,7 @@ class AppUser {
       yearFrom: yearFrom,
       yearTo: yearTo,
       termsAcceptedVersion: termsAcceptedVersion ?? this.termsAcceptedVersion,
+      savedCar: savedCar ?? this.savedCar,
     );
   }
 }

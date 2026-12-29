@@ -274,6 +274,7 @@ class CarPickerField extends StatefulWidget {
     required this.value,
     required this.onChanged,
     this.brandIds = const [],
+    this.origin = '',
     this.enabled = true,
     this.hint = 'اختر السيارة',
     this.decoration,
@@ -283,8 +284,11 @@ class CarPickerField extends StatefulWidget {
   final CarOption? value;
   final ValueChanged<CarOption> onChanged;
 
-  /// شركات الاختصاص المختار — فارغة = كل السيارات.
+  /// شركات الاختصاص المختار — فارغة = يُفلتر بالمنشأ إن وُجد.
   final List<String> brandIds;
+
+  /// منشأ الاختصاص (american / japanese…) عندما تكون الشركات فارغة.
+  final String origin;
   final bool enabled;
   final String hint;
   final InputDecoration? decoration;
@@ -311,6 +315,7 @@ class _CarPickerFieldState extends State<CarPickerField> {
       backgroundColor: Colors.white,
       builder: (_) => _CarPickerSheet(
         brandIds: widget.brandIds,
+        origin: widget.origin,
         loader: widget.loader,
       ),
     );
@@ -352,10 +357,12 @@ class _CarPickerFieldState extends State<CarPickerField> {
 class _CarPickerSheet extends StatefulWidget {
   const _CarPickerSheet({
     required this.brandIds,
+    required this.origin,
     required this.loader,
   });
 
   final List<String> brandIds;
+  final String origin;
   final Future<List<CarOption>> Function() loader;
 
   @override
@@ -475,6 +482,7 @@ class _CarPickerSheetState extends State<_CarPickerSheet> {
                     final cars = filterCars(
                       all,
                       brandIds: widget.brandIds,
+                      origin: widget.origin,
                       query: _text.text,
                     );
                     if (cars.isEmpty) {

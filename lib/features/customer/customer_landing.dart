@@ -294,11 +294,9 @@ class _CustomerLandingState extends State<CustomerLanding> {
                         if (current.isEmpty) return const SizedBox.shrink();
                         return Padding(
                           padding: const EdgeInsets.only(bottom: 14),
-                          child: _AcceptedOrderCard(
-                            job: current.first,
-                            others: current.length - 1,
-                            onOpen: () => widget.onOpenJob(current.first),
-                            onOpenOrders: widget.onOpenOrders,
+                          child: _HomeOrdersPager(
+                            jobs: current,
+                            onOpenJob: widget.onOpenJob,
                           ),
                         );
                       },
@@ -601,20 +599,81 @@ class _CustomerLandingState extends State<CustomerLanding> {
   }
 }
 
+class _HomeOrdersPager extends StatefulWidget {
+  const _HomeOrdersPager({required this.jobs, required this.onOpenJob});
+
+  final List<Job> jobs;
+  final ValueChanged<Job> onOpenJob;
+
+  @override
+  State<_HomeOrdersPager> createState() => _HomeOrdersPagerState();
+}
+
+class _HomeOrdersPagerState extends State<_HomeOrdersPager> {
+  var _page = 0;
+
+  @override
+  void didUpdateWidget(covariant _HomeOrdersPager oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (_page >= widget.jobs.length) {
+      _page = widget.jobs.isEmpty ? 0 : widget.jobs.length - 1;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final jobs = widget.jobs;
+    final safePage = jobs.isEmpty ? 0 : _page.clamp(0, jobs.length - 1);
+    return Column(
+      children: [
+        SizedBox(
+          height: 196,
+          child: PageView.builder(
+            itemCount: jobs.length,
+            onPageChanged: (i) => setState(() => _page = i),
+            itemBuilder: (context, i) => _AcceptedOrderCard(
+              job: jobs[i],
+              onOpen: () => widget.onOpenJob(jobs[i]),
+            ),
+          ),
+        ),
+        if (jobs.length > 1) ...[
+          const SizedBox(height: 8),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              for (var i = 0; i < jobs.length; i++)
+                Container(
+                  width: 7,
+                  height: 7,
+                  margin: const EdgeInsets.symmetric(horizontal: 3),
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: i == safePage ? AppColors.slate : AppColors.outline,
+                  ),
+                ),
+            ],
+          ),
+        ],
+      ],
+    );
+  }
+}
+
 class _AcceptedOrderCard extends StatelessWidget {
   const _AcceptedOrderCard({
     required this.job,
-    required this.others,
     required this.onOpen,
-    required this.onOpenOrders,
   });
 
   final Job job;
-  final int others;
   final VoidCallback onOpen;
-  final VoidCallback onOpenOrders;
 
   String get _title {
+    if (job.isTowOrder) {
+      final title = job.serviceTitle?.trim() ?? '';
+      return title.isEmpty ? 'سطحة' : title;
+    }
     if (job.isWashOrder) return job.washDisplayTitle;
     if (job.isOilOrder) return job.oilDisplayTitle;
     final part = job.partName.trim();
@@ -651,6 +710,7 @@ class _AcceptedOrderCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final place = _place;
     final price = job.billAmount;
+    final colors = jobStatusColors(job.status, isParts: job.isPartsOrder);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -665,11 +725,11 @@ class _AcceptedOrderCard extends StatelessWidget {
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(20),
                 border: Border.all(
-                  color: AppColors.amber.withValues(alpha: 0.55),
+                  color: colors.$1.withValues(alpha: 0.55),
                 ),
                 boxShadow: [
                   BoxShadow(
-                    color: AppColors.amberDeep.withValues(alpha: 0.12),
+                    color: colors.$1.withValues(alpha: 0.12),
                     blurRadius: 18,
                     offset: const Offset(0, 8),
                   ),
@@ -688,15 +748,15 @@ class _AcceptedOrderCard extends StatelessWidget {
                             vertical: 3,
                           ),
                           decoration: BoxDecoration(
-                            color: AppColors.amberTint,
+                            color: colors.$2,
                             borderRadius: BorderRadius.circular(999),
                           ),
-                          child: const Text(
-                            'طلبك الحالي',
+                          child: Text(
+                            _status,
                             style: TextStyle(
                               fontSize: 11,
                               fontWeight: FontWeight.w800,
-                              color: AppColors.amberDeep,
+                              color: colors.$1,
                             ),
                           ),
                         ),
@@ -719,13 +779,26 @@ class _AcceptedOrderCard extends StatelessWidget {
                         color: AppColors.ink,
                       ),
                     ),
+                    if (job.carSummary.trim().isNotEmpty) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        job.carSummary.trim(),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.inkSoft,
+                        ),
+                      ),
+                    ],
                     const SizedBox(height: 4),
                     Text(
                       _status,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 13,
                         fontWeight: FontWeight.w700,
-                        color: AppColors.amberDeep,
+                        color: colors.$1,
                       ),
                     ),
                     if (price > 0 || place.isNotEmpty) ...[
@@ -770,23 +843,6 @@ class _AcceptedOrderCard extends StatelessWidget {
             ),
           ),
         ),
-        if (others > 0)
-          Align(
-            alignment: AlignmentDirectional.centerStart,
-            child: TextButton(
-              onPressed: onOpenOrders,
-              style: TextButton.styleFrom(
-                foregroundColor: AppColors.ink,
-                visualDensity: VisualDensity.compact,
-                padding: const EdgeInsets.symmetric(horizontal: 4),
-              ),
-              child: Text(
-                others == 1
-                    ? 'وطلب آخر في الطلبات'
-                    : 'و$others طلبات أخرى في الطلبات',
-              ),
-            ),
-          ),
       ],
     );
   }

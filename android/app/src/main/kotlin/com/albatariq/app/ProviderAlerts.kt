@@ -105,6 +105,7 @@ internal object ProviderAlerts {
         val title: String,
         val body: String,
         val nonce: String,
+        val serviceId: String = "",
     )
 
     val supported: Boolean get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
@@ -292,7 +293,13 @@ internal object ProviderAlerts {
             Log.w(LOG_TAG, "Ignored expired offer $offerId")
             return true
         }
-        val incoming = Incoming(offer, data["title"]?.takeIf(String::isNotBlank) ?: badge(kind), data["body"].orEmpty(), nonce)
+        val incoming = Incoming(
+            offer,
+            data["title"]?.takeIf(String::isNotBlank) ?: badge(kind),
+            data["body"].orEmpty(),
+            nonce,
+            data["serviceId"].orEmpty(),
+        )
         lastIncoming = incoming
         createChannels(context)
         checkLive(offer) { live ->
@@ -496,9 +503,10 @@ internal object ProviderAlerts {
         )
         return Incoming(
             offer,
-            intent.getStringExtra("title")?.takeIf(String::isNotBlank) ?: "طلب جديد",
+            intent.getStringExtra("title")?.takeIf(String::isNotBlank) ?: "",
             intent.getStringExtra("body").orEmpty(),
             intent.getStringExtra(NONCE) ?: return null,
+            intent.getStringExtra("serviceId").orEmpty(),
         )
     }
 
@@ -525,6 +533,7 @@ internal object ProviderAlerts {
         putExtra("expiresAtMs", incoming.offer.expiresAtMs)
         putExtra("title", incoming.title)
         putExtra("body", incoming.body)
+        putExtra("serviceId", incoming.serviceId)
         putExtra(NONCE, incoming.nonce)
         putExtra(CLICK_ID, UUID.randomUUID().toString())
     }

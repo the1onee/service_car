@@ -206,16 +206,96 @@ class _HomeFromProfileState extends State<_HomeFromProfile> {
   }
 }
 
-class BrandSplash extends StatelessWidget {
+class BrandSplash extends StatefulWidget {
   const BrandSplash({super.key});
 
   @override
+  State<BrandSplash> createState() => _BrandSplashState();
+}
+
+class _BrandSplashState extends State<BrandSplash>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _motion;
+  late final Animation<double> _fadeLogo;
+  late final Animation<double> _scaleLogo;
+  late final Animation<double> _fadeName;
+
+  @override
+  void initState() {
+    super.initState();
+    _motion = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 780),
+    );
+    _fadeLogo = CurvedAnimation(
+      parent: _motion,
+      curve: const Interval(0, 0.7, curve: Curves.easeOut),
+    );
+    _scaleLogo = Tween<double>(begin: 0.86, end: 1).animate(
+      CurvedAnimation(
+        parent: _motion,
+        curve: const Interval(0, 0.75, curve: Curves.easeOutCubic),
+      ),
+    );
+    _fadeName = CurvedAnimation(
+      parent: _motion,
+      curve: const Interval(0.35, 1, curve: Curves.easeOut),
+    );
+    _motion.forward();
+  }
+
+  @override
+  void dispose() {
+    _motion.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    return const Scaffold(
+    return Scaffold(
       body: DecoratedBox(
-        decoration: BoxDecoration(gradient: AppTheme.brandGradient),
+        decoration: const BoxDecoration(gradient: AppTheme.brandGradient),
         child: Center(
-          child: CircularProgressIndicator(color: Colors.white),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              FadeTransition(
+                opacity: _fadeLogo,
+                child: ScaleTransition(
+                  scale: _scaleLogo,
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(28),
+                    child: Image.asset(
+                      AppBrand.logoAsset,
+                      width: 104,
+                      height: 104,
+                      fit: BoxFit.cover,
+                      filterQuality: FilterQuality.medium,
+                      cacheWidth: 208,
+                      errorBuilder: (_, __, ___) => const Icon(
+                        Icons.rv_hookup_rounded,
+                        color: Colors.white,
+                        size: 64,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 18),
+              FadeTransition(
+                opacity: _fadeName,
+                child: Text(
+                  AppBrand.appName,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 26,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 0.3,
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

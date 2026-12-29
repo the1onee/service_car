@@ -68,6 +68,11 @@ class _PartsOrderScreenState extends State<PartsOrderScreen> {
     if (geo != null) {
       _pin = LatLng(geo.latitude, geo.longitude);
     }
+    final saved = widget.profile.savedCar;
+    if (saved != null) {
+      _car = saved.toCar();
+      if (saved.year.isNotEmpty) _carYear = saved.year;
+    }
     _loadSpecialties();
   }
 
@@ -85,6 +90,16 @@ class _PartsOrderScreenState extends State<PartsOrderScreen> {
         _specialtiesError = list.isEmpty
             ? 'لا توجد اختصاصات'
             : null;
+        final savedId = widget.profile.savedCar?.specialtyId ?? '';
+        if (_specialty == null && savedId.isNotEmpty) {
+          for (final s in list) {
+            if (s.id == savedId) {
+              _specialty = s;
+              break;
+            }
+          }
+        }
+        _syncCarWithSpecialty();
       });
     } catch (e) {
       if (!mounted) return;
@@ -93,6 +108,23 @@ class _PartsOrderScreenState extends State<PartsOrderScreen> {
         _loadingSpecialties = false;
         _specialtiesError = userFacingError(e, prefix: 'تعذر تحميل الاختصاصات.');
       });
+    }
+  }
+
+  void _syncCarWithSpecialty() {
+    final car = _car;
+    final specialty = _specialty;
+    if (car == null || car.isManual || specialty == null) return;
+    final brands = specialty.brandIds;
+    final origin = specialty.originId;
+    if (brands.isNotEmpty) {
+      if (!brands.contains(car.brandId)) _car = null;
+      return;
+    }
+    if (origin.isNotEmpty &&
+        car.resolvedOrigin.isNotEmpty &&
+        car.resolvedOrigin != origin) {
+      _car = null;
     }
   }
 
@@ -207,6 +239,16 @@ class _PartsOrderScreenState extends State<PartsOrderScreen> {
       // لا نعرض «تعذر بدء المطابقة» بعد إنشاء ناجح.
       unawaited(
         scope.dispatch.dispatch(jobId).timeout(const Duration(seconds: 12)),
+      );
+      unawaited(
+        scope.users.setSavedCar(
+          widget.profile.id,
+          SavedCustomerCar.fromCar(
+            car,
+            year: (_carYear ?? '').trim(),
+            specialtyId: specialty.id,
+          ),
+        ),
       );
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -409,14 +451,7 @@ class _PartsOrderScreenState extends State<PartsOrderScreen> {
                               onChanged: (v) {
                                 setState(() {
                                   _specialty = v;
-                                  final brands = v?.brandIds ?? const [];
-                                  final car = _car;
-                                  if (car != null &&
-                                      !car.isManual &&
-                                      brands.isNotEmpty &&
-                                      !brands.contains(car.brandId)) {
-                                    _car = null;
-                                  }
+                                  _syncCarWithSpecialty();
                                 });
                               },
                               validator: (v) =>
@@ -440,6 +475,7 @@ class _PartsOrderScreenState extends State<PartsOrderScreen> {
                             value: _car,
                             onChanged: (car) => setState(() => _car = car),
                             brandIds: _specialty?.brandIds ?? const [],
+                            origin: _specialty?.originId ?? '',
                             enabled: _specialty != null,
                             hint: _specialty == null
                                 ? 'اختر الاختصاص أولاً'

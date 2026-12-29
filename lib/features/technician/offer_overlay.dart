@@ -9,6 +9,7 @@ import 'package:barrr/core/app_svg_icons.dart';
 import 'package:barrr/core/constants.dart';
 import 'package:barrr/core/strings.dart';
 import 'package:barrr/core/theme.dart';
+import 'package:barrr/features/customer/parts_job_details.dart';
 import 'package:barrr/features/customer/tow_job_details.dart';
 import 'package:barrr/features/customer/wash_job_details.dart';
 import 'package:barrr/features/oil_workshop/oil_job_details.dart';
@@ -728,10 +729,17 @@ class _OfferCardState extends State<_OfferCard> {
   @override
   Widget build(BuildContext context) {
     final offer = widget.offer;
-    final tow = offer.hasTowDetails;
-    final wash = !tow && offer.hasWashDetails;
-    final oil = !tow && !wash && offer.hasOilDetails;
-    return LayoutBuilder(
+    return StreamBuilder<Job?>(
+      stream: AppScope.of(context).jobs.watchJob(offer.jobId),
+      builder: (context, jobSnap) {
+        final job = jobSnap.data;
+        final kind = _classifyOffer(job, offer);
+        final tow = kind == _OfferKind.tow;
+        final wash = kind == _OfferKind.wash;
+        final oil = kind == _OfferKind.oil;
+        final parts = kind == _OfferKind.parts;
+        final paint = kind == _OfferKind.paint;
+        return LayoutBuilder(
       builder: (context, constraints) {
         final available = constraints.maxHeight.isFinite
             ? constraints.maxHeight
@@ -759,7 +767,10 @@ class _OfferCardState extends State<_OfferCard> {
                 children: [
                   Row(
                     children: [
-                      AppSvgIcons.offerIcon(isWorkshop: oil, size: 28),
+                      AppSvgIcons.offerIcon(
+                        isWorkshop: oil || parts || paint,
+                        size: 28,
+                      ),
                       const SizedBox(width: 8),
                       Expanded(
                         child: oil
@@ -785,11 +796,7 @@ class _OfferCardState extends State<_OfferCard> {
                                 ],
                               )
                             : Text(
-                                tow
-                                    ? 'طلب سطحة'
-                                    : wash
-                                        ? 'طلب غسيل'
-                                        : 'طلب خدمة جديد',
+                                _offerHeadline(kind, job, offer),
                                 style: const TextStyle(
                                   fontSize: 18,
                                   fontWeight: FontWeight.w800,
@@ -839,41 +846,35 @@ class _OfferCardState extends State<_OfferCard> {
                   ),
                   const SizedBox(height: 12),
                   if (tow)
-                    StreamBuilder<Job?>(
-                      stream: AppScope.of(context).jobs.watchJob(offer.jobId),
-                      builder: (context, jobSnap) {
-                        final job = jobSnap.data;
-                        final dropoff = offer.dropoffLocation ??
-                            job?.dropoffLocation;
-                        final dropoffLabel = offer.dropoffLabel.trim().isNotEmpty
-                            ? offer.dropoffLabel
-                            : (job?.dropoffLabel ?? '');
-                        return TowJobDetailsCard(
-                          pickupLabel: offer.pickupLabel.isNotEmpty
-                              ? offer.pickupLabel
-                              : (job?.pickupLabel ?? ''),
-                          dropoffLabel: dropoffLabel,
-                          pickupLocation:
-                              offer.pickupLocation ?? offer.approxLocation,
-                          dropoffLocation: dropoff,
-                          vehicleTypeTitle: offer.vehicleTypeTitle ??
-                              job?.vehicleTypeTitle,
-                          landmark: offer.landmark.isNotEmpty
-                              ? offer.landmark
-                              : (job?.landmark ?? ''),
-                          partNote: offer.partNote.isNotEmpty
-                              ? offer.partNote
-                              : (job?.partNote ?? ''),
-                          distanceKm: offer.distanceKm,
-                          compact: true,
-                          showExactCoords: false,
-                        );
-                      },
+                    TowJobDetailsCard(
+                      pickupLabel: offer.pickupLabel.isNotEmpty
+                          ? offer.pickupLabel
+                          : (job?.pickupLabel ?? ''),
+                      dropoffLabel: offer.dropoffLabel.trim().isNotEmpty
+                          ? offer.dropoffLabel
+                          : (job?.dropoffLabel ?? ''),
+                      pickupLocation:
+                          offer.pickupLocation ?? offer.approxLocation,
+                      dropoffLocation:
+                          offer.dropoffLocation ?? job?.dropoffLocation,
+                      vehicleTypeTitle:
+                          offer.vehicleTypeTitle ?? job?.vehicleTypeTitle,
+                      landmark: offer.landmark.isNotEmpty
+                          ? offer.landmark
+                          : (job?.landmark ?? ''),
+                      partNote: offer.partNote.isNotEmpty
+                          ? offer.partNote
+                          : (job?.partNote ?? ''),
+                      distanceKm: offer.distanceKm,
+                      compact: true,
+                      showExactCoords: false,
                     )
                   else if (wash)
                     WashJobDetailsCard.fromOffer(offer, compact: true)
                   else if (oil)
                     OilJobDetailsCard.fromOffer(offer, compact: true)
+                  else if (parts)
+                    PartsJobDetailsCard.fromOffer(offer, compact: true)
                   else
                     TechJobDetailsCard.fromOffer(offer, compact: true),
                   const SizedBox(height: 10),
@@ -942,5 +943,53 @@ class _OfferCardState extends State<_OfferCard> {
         );
       },
     );
+      },
+    );
+  }
+}
+
+enum _OfferKind { tow, wash, oil, parts, paint, tech }
+
+_OfferKind? _kindFromIds(String serviceId, String providerKind) {
+  if (serviceId == 'towing') return _OfferKind.tow;
+  if (serviceId == 'wash') return _OfferKind.wash;
+  if (serviceId == 'oil' || providerKind == 'oilWorkshop') return _OfferKind.oil;
+  if (serviceId == 'parts' || providerKind == 'workshop') return _OfferKind.parts;
+  if (serviceId == 'paint' ||
+      providerKind == 'paintShop' ||
+      providerKind == 'paint_shop') {
+    return _OfferKind.paint;
+  }
+  return null;
+}
+
+_OfferKind _classifyOffer(Job? job, JobOffer offer) {
+  final fromOffer = _kindFromIds(offer.serviceId, offer.providerKind);
+  if (fromOffer != null) return fromOffer;
+  final fromJob = _kindFromIds(job?.serviceId ?? '', job?.providerKind ?? '');
+  if (fromJob != null) return fromJob;
+  if (offer.hasTowDetails || job?.isTowOrder == true) return _OfferKind.tow;
+  if (offer.hasWashDetails || job?.isWashOrder == true) return _OfferKind.wash;
+  if (offer.hasOilDetails || job?.isOilOrder == true) return _OfferKind.oil;
+  if (offer.isPartsOrder || job?.isPartsOrder == true) return _OfferKind.parts;
+  if (offer.isPaintOrder || job?.isPaintOrder == true) return _OfferKind.paint;
+  return _OfferKind.tech;
+}
+
+String _offerHeadline(_OfferKind kind, Job? job, JobOffer offer) {
+  switch (kind) {
+    case _OfferKind.tow:
+      return 'طلب سطحة';
+    case _OfferKind.wash:
+      return 'طلب غسيل';
+    case _OfferKind.parts:
+      return 'طلب قطعة';
+    case _OfferKind.paint:
+      return 'طلب دهان';
+    case _OfferKind.oil:
+      return 'طلب تبديل زيت جديد';
+    case _OfferKind.tech:
+      final title = (job?.serviceTitle ?? offer.serviceTitle)?.trim() ?? '';
+      return title.isEmpty ? 'طلب خدمة جديد' : title;
   }
 }

@@ -309,6 +309,7 @@ class JobRepository {
 
   /// يلمس طلباً عالقاً ليعيد المراقبة السيرفرية تشغيل التوزيع.
   /// لا يقرأ ملفات المزودين من العميل.
+  /// الكتابة تقتصر على `dispatchPingAt` حتى تسمح بها قواعد Firestore.
   Future<void> dispatch(String jobId) async {
     final snap = await _jobs.doc(jobId).get();
     if (!snap.exists) return;

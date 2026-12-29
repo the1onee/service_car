@@ -55,8 +55,8 @@ class _OilWorkshopHomeState extends State<OilWorkshopHome>
   CityZone? _zone;
   var _booted = false;
   var _tab = 0;
-  var _showOfferQueue = false;
   var _haveLiveGeo = false;
+  var _activationPrompted = false;
   final _geoThrottle = GeoWriteThrottle();
   VoidCallback? _fcmFocusListener;
   FcmService? _fcm;
@@ -110,10 +110,7 @@ class _OilWorkshopHomeState extends State<OilWorkshopHome>
       // Oil workshops can still quote during a visit; don't replace a draft
       // or submission already on screen.
       canOpen: () => true,
-      onOpen: (_, __) => setState(() {
-        _showOfferQueue = true;
-        _tab = 0;
-      }),
+      onOpen: (_, __) => setState(() => _tab = 0),
       onInteractionEnded: _refreshOfferQueue,
     );
     _offersSub = scope.jobs.watchPendingOffers(uid).listen((offers) {
@@ -131,6 +128,7 @@ class _OilWorkshopHomeState extends State<OilWorkshopHome>
     scope.fcm.focusJobId.addListener(_fcmFocusListener!);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _fcmFocusListener?.call();
+      unawaited(_maybePromptActivation());
     });
     _acceptedJobsSub =
         scope.jobs.watchRecentForTechnician(widget.profile.id).listen(
@@ -164,10 +162,7 @@ class _OilWorkshopHomeState extends State<OilWorkshopHome>
         if (newly.isEmpty) return;
         unawaited(AppSoundService.playAcceptClient());
         setState(() {
-          if (!focus.isInteracting) {
-            _tab = 0;
-            _showOfferQueue = false;
-          }
+          if (!focus.isInteracting) _tab = 0;
         });
         AppSnackBar.showSuccess(
           context,
@@ -179,10 +174,17 @@ class _OilWorkshopHomeState extends State<OilWorkshopHome>
     _boot();
   }
 
+  Future<void> _maybePromptActivation() async {
+    if (_activationPrompted || !mounted) return;
+    _activationPrompted = true;
+    await promptProviderActivationIfNeeded(
+      context: context,
+      user: widget.profile,
+    );
+  }
+
   void _refreshOfferQueue() {
-    setState(() {
-      if (_liveOffers.isEmpty) _showOfferQueue = false;
-    });
+    setState(() {});
   }
 
   void _closeOffer(String id) {
@@ -322,9 +324,7 @@ class _OilWorkshopHomeState extends State<OilWorkshopHome>
           userStream: userStream,
           activeJobStream: activeJobStream!,
           liveOffers: _liveOffers,
-          showOfferQueue: _showOfferQueue,
           focusedOffer: _offerFocus!.focus,
-          onShowOffers: () => setState(() => _showOfferQueue = true),
           onCloseOffer: _closeOffer,
           onOfferInteraction: _offerFocus!.setInteracting,
           onLocated: (point) => _meNotifier.value = point,
@@ -386,9 +386,7 @@ class _OilMapTab extends StatelessWidget {
     required this.userStream,
     required this.activeJobStream,
     required this.liveOffers,
-    required this.showOfferQueue,
     required this.focusedOffer,
-    required this.onShowOffers,
     required this.onCloseOffer,
     required this.onOfferInteraction,
     required this.onLocated,
@@ -401,9 +399,7 @@ class _OilMapTab extends StatelessWidget {
   final Stream<AppUser?> userStream;
   final Stream<Job?> activeJobStream;
   final List<JobOffer> liveOffers;
-  final bool showOfferQueue;
   final ({String id, int revision})? focusedOffer;
-  final VoidCallback onShowOffers;
   final ValueChanged<String> onCloseOffer;
   final void Function(String, bool) onOfferInteraction;
   final ValueChanged<LatLng> onLocated;
@@ -483,7 +479,9 @@ class _OilMapTab extends StatelessWidget {
                             activeJob: job,
                             panelBuilder: (active) =>
                                 TechJobPanel(job: active, me: me),
-                            idlePanel: Padding(
+                            idlePanel: liveOffers.isNotEmpty
+                                ? const SizedBox.shrink()
+                                : Padding(
                               padding:
                                   const EdgeInsets.fromLTRB(16, 0, 16, 12),
                               child: FieldCard(
@@ -511,11 +509,6 @@ class _OilMapTab extends StatelessWidget {
                                         fontSize: 12,
                                       ),
                                     ),
-                                    if (!showOfferQueue && liveOffers.isNotEmpty)
-                                      TextButton(
-                                        onPressed: onShowOffers,
-                                        child: const Text('عرض الطلبات الواردة'),
-                                      ),
                                   ],
                                 ),
                               ),
@@ -526,7 +519,7 @@ class _OilMapTab extends StatelessWidget {
                     );
                   },
                 ),
-                if (showOfferQueue && liveOffers.isNotEmpty)
+                if (liveOffers.isNotEmpty)
                   Positioned.fill(
                     child: OfferOverlay(
                       offers: liveOffers,

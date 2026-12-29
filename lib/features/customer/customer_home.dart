@@ -31,6 +31,7 @@ import 'package:barrr/models/job.dart';
 import 'package:barrr/models/oil_type.dart';
 import 'package:barrr/models/service_item.dart';
 import 'package:barrr/models/vehicle_type.dart';
+import 'package:barrr/services/cars_catalog.dart';
 import 'package:barrr/services/fcm_service.dart';
 import 'package:barrr/services/location_service.dart';
 
@@ -79,6 +80,7 @@ class _CustomerHomeState extends State<CustomerHome> {
     final scope = AppScope.of(context);
     if (_locStarted) return;
     _locStarted = true;
+    loadCars().ignore();
     _fcm = scope.fcm;
     _fcmFocusListener = () {
       final id = scope.fcm.focusJobId.value;

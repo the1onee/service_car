@@ -291,6 +291,49 @@ void main() {
       expect(result.map((c) => c.id), ['modern']);
     });
 
+    test('american parts workshop with ford-only coverage skips chevrolet', () {
+      final all = [
+        _candidate(
+          id: 'fordOnly',
+          isWorkshop: true,
+          specialtyIds: ['parts_american'],
+          carBrandIds: ['ford'],
+          yearFrom: 2000,
+          yearTo: 2027,
+        ),
+        _candidate(
+          id: 'allAmerican',
+          isWorkshop: true,
+          specialtyIds: ['parts_american'],
+          yearFrom: 2000,
+          yearTo: 2027,
+        ),
+      ];
+      final chevy = filterAndRankCandidates(
+        all: all,
+        filter: _filter(
+          isPartsOrder: true,
+          specialtyId: 'parts_american',
+          carYear: '2022',
+          carBrandId: 'chevrolet',
+          carModelId: 'chevrolet_tahoe',
+        ),
+      );
+      expect(chevy.map((c) => c.id), ['allAmerican']);
+
+      final ford = filterAndRankCandidates(
+        all: all,
+        filter: _filter(
+          isPartsOrder: true,
+          specialtyId: 'parts_american',
+          carYear: '2022',
+          carBrandId: 'ford',
+          carModelId: 'ford_f150',
+        ),
+      );
+      expect(ford.map((c) => c.id), ['fordOnly', 'allAmerican']);
+    });
+
     test('car coverage filter', () {
       final all = [
         _candidate(id: 'brand', carBrandIds: ['toyota']),
@@ -384,6 +427,73 @@ void main() {
         ),
       );
       expect(result.map((c) => c.id), ['perfect']);
+    });
+
+    test('parts specialty and car match a workshop and skip the rest', () {
+      final match = _candidate(
+        id: 'match',
+        isWorkshop: true,
+        specialtyIds: ['parts_japanese'],
+        carBrandIds: ['toyota'],
+        yearFrom: 2015,
+        yearTo: 2027,
+      );
+      final wrongSpecialty = _candidate(
+        id: 'korean',
+        isWorkshop: true,
+        specialtyIds: ['parts_korean'],
+        yearFrom: 2015,
+        yearTo: 2027,
+      );
+      final offline = _candidate(
+        id: 'offline',
+        isWorkshop: true,
+        online: false,
+        specialtyIds: ['parts_japanese'],
+        yearFrom: 2015,
+        yearTo: 2027,
+      );
+      final f = _filter(
+        isPartsOrder: true,
+        specialtyId: 'parts_japanese',
+        carYear: '2020',
+        carBrandId: 'toyota',
+        carModelId: 'toyota_corolla',
+      );
+      expect(
+        filterAndRankCandidates(
+          all: [match, wrongSpecialty, offline],
+          filter: f,
+        ).map((c) => c.id),
+        ['match'],
+      );
+      expect(dominantSkipReason([wrongSpecialty], f), 'specialty');
+      expect(dominantSkipReason([offline], f), 'offline');
+      expect(
+        dominantSkipReason([
+          _candidate(
+            id: 'oldYears',
+            isWorkshop: true,
+            specialtyIds: ['parts_japanese'],
+            yearFrom: 1990,
+            yearTo: 2010,
+          ),
+        ], f),
+        'year',
+      );
+      expect(
+        dominantSkipReason([
+          _candidate(
+            id: 'chevyOnly',
+            isWorkshop: true,
+            specialtyIds: ['parts_japanese'],
+            carBrandIds: ['chevrolet'],
+            yearFrom: 2015,
+            yearTo: 2027,
+          ),
+        ], f),
+        'coverage',
+      );
     });
   });
 }

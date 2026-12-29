@@ -33,6 +33,8 @@ class JobOffer {
     required this.technicianId,
     required this.status,
     required this.expiresAt,
+    this.serviceId = '',
+    this.providerKind = '',
     this.serviceTitle,
     this.vehicleTypeTitle,
     this.approxLocation,
@@ -76,6 +78,8 @@ class JobOffer {
   final DateTime expiresAt;
   /// وقت إنشاء العرض — لإخفاء الطلبات الأقدم من يوم في لوحة الورشة.
   final DateTime? createdAt;
+  final String serviceId;
+  final String providerKind;
   final String? serviceTitle;
   final String? vehicleTypeTitle;
   final GeoPoint? approxLocation;
@@ -135,6 +139,21 @@ class JobOffer {
       pickupLabel.isNotEmpty ||
       partName.contains('سطحة');
 
+  bool get isPartsOrder =>
+      serviceId == 'parts' || providerKind == 'workshop';
+
+  bool get isOilOrder =>
+      serviceId == 'oil' || providerKind == 'oilWorkshop';
+
+  bool get isWashOrder => serviceId == 'wash';
+
+  bool get isTowOrder => serviceId == 'towing';
+
+  bool get isPaintOrder =>
+      serviceId == 'paint' ||
+      providerKind == 'paintShop' ||
+      providerKind == 'paint_shop';
+
   String get washDisplayTitle => Job.washServiceTitle;
 
   String get washPackageLabel {
@@ -181,6 +200,8 @@ class JobOffer {
         expiresAt: (d['expiresAt'] as Timestamp?)?.toDate(),
         windowSeconds: (d['windowSeconds'] as num?)?.toInt(),
       ),
+      serviceId: d['serviceId'] as String? ?? '',
+      providerKind: d['providerKind'] as String? ?? '',
       serviceTitle: d['serviceTitle'] as String?,
       vehicleTypeTitle: d['vehicleTypeTitle'] as String?,
       approxLocation: d['approxLocation'] as GeoPoint?,

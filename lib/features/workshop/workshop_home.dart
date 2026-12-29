@@ -64,6 +64,7 @@ class _WorkshopHomeState extends State<WorkshopHome> {
   final _knownAcceptedIds = <String>{};
   final _attentionJobIds = <String>{};
   List<Job> _liveAcceptedJobs = const [];
+  var _activationPrompted = false;
 
   static bool _withinOneDay(DateTime? at) {
     if (at == null) return true;
@@ -165,6 +166,7 @@ class _WorkshopHomeState extends State<WorkshopHome> {
     scope.fcm.focusJobId.addListener(_fcmFocusListener!);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _fcmFocusListener?.call();
+      unawaited(_maybePromptActivation());
     });
     unawaited(scope.users.ensureProviderReady(widget.profile.id));
     unawaited(scope.jobs.redispatchWaitingJobs(providerRole: 'workshop'));
@@ -217,6 +219,15 @@ class _WorkshopHomeState extends State<WorkshopHome> {
   Stream<List<Job>> _ensureRecentJobs() {
     return _recentJobsStream ??=
         AppScope.of(context).jobs.watchRecentForTechnician(widget.profile.id);
+  }
+
+  Future<void> _maybePromptActivation() async {
+    if (_activationPrompted || !mounted) return;
+    _activationPrompted = true;
+    await promptProviderActivationIfNeeded(
+      context: context,
+      user: _liveProfile ?? widget.profile,
+    );
   }
 
   void _onTab(int i) {
@@ -544,19 +555,18 @@ class _WorkshopHomeState extends State<WorkshopHome> {
             color: AppColors.canvas.withValues(alpha: 0.92),
             child: SafeArea(
               bottom: false,
-              child: SizedBox(
-                height: 64,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  child: Row(
-                    children: [
-                      const FieldMark(size: 32),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+                child: Row(
+                  children: [
+                    const FieldMark(size: 32),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
                             const Text(
                               'ورشة قطع غيار',
                               style: TextStyle(
@@ -601,7 +611,6 @@ class _WorkshopHomeState extends State<WorkshopHome> {
                 ),
               ),
             ),
-          ),
           Expanded(
             child: ListView(
               controller: _boardScroll,

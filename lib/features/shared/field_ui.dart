@@ -92,8 +92,8 @@ class FieldShell extends StatelessWidget {
         ),
         child: SafeArea(
           top: false,
-          child: SizedBox(
-            height: 64,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 6),
             child: _navRow(pill: false),
           ),
         ),
@@ -130,6 +130,7 @@ class FieldShell extends StatelessWidget {
               onTap: () => onTab(i),
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
+                mainAxisSize: MainAxisSize.min,
                 children: [
                   AnimatedContainer(
                     duration: const Duration(milliseconds: 180),
@@ -144,6 +145,7 @@ class FieldShell extends StatelessWidget {
                       borderRadius: BorderRadius.circular(16),
                     ),
                     child: Column(
+                      mainAxisSize: MainAxisSize.min,
                       children: [
                         Icon(
                           items[i].icon,
@@ -155,8 +157,11 @@ class FieldShell extends StatelessWidget {
                         const SizedBox(height: 4),
                         Text(
                           items[i].label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                           style: TextStyle(
                             fontSize: 11,
+                            height: 1.1,
                             fontWeight:
                                 tab == i ? FontWeight.w700 : FontWeight.w500,
                             color: tab == i
@@ -191,19 +196,18 @@ class FieldTopBar extends StatelessWidget {
       color: bg.withValues(alpha: 0.92),
       child: SafeArea(
         bottom: false,
-        child: SizedBox(
-          height: 60,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: Row(
-              children: [
-                const FieldMark(size: 36),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+          child: Row(
+            children: [
+              const FieldMark(size: 36),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
                       Row(
                         children: [
                           Flexible(
@@ -239,9 +243,8 @@ class FieldTopBar extends StatelessWidget {
                     ],
                   ),
                 ),
-                if (trailing != null) trailing!,
-              ],
-            ),
+              if (trailing != null) trailing!,
+            ],
           ),
         ),
       ),
@@ -351,6 +354,115 @@ class StatusPill extends StatelessWidget {
   }
 }
 
+bool _isWorkshopProvider(AppUser user) =>
+    user.isWorkshop || user.isOilWorkshop || user.isPaintShop;
+
+Future<bool> setProviderOnline({
+  required BuildContext context,
+  required AppUser user,
+  required bool online,
+  Future<LocationResult> Function()? ensureSavedLocation,
+}) async {
+  final scope = AppScope.of(context);
+  if (online &&
+      user.usesLiveLocation &&
+      !user.hasSavedLiveGeo &&
+      ensureSavedLocation != null) {
+    final loc = await ensureSavedLocation();
+    if (!context.mounted) return false;
+    if (loc.outcome != LocationOutcome.ok && !user.hasSavedLiveGeo) {
+      AppSnackBar.showError(
+        context,
+        LocationService.messageFor(loc.outcome),
+        action: loc.outcome == LocationOutcome.deniedForever ||
+                loc.outcome == LocationOutcome.servicesDisabled ||
+                loc.outcome == LocationOutcome.insecureContext
+            ? SnackBarAction(
+                label: loc.outcome == LocationOutcome.insecureContext
+                    ? 'حسناً'
+                    : 'الإعدادات',
+                textColor: Colors.white,
+                onPressed: () {
+                  if (loc.outcome == LocationOutcome.servicesDisabled) {
+                    scope.location.openLocationSettings();
+                  } else if (loc.outcome != LocationOutcome.insecureContext) {
+                    scope.location.openAppSettings();
+                  }
+                },
+              )
+            : null,
+      );
+      return false;
+    }
+  }
+  try {
+    final result = await scope.users.setOnline(user.id, online);
+    if (!context.mounted) return false;
+    if (!result.ok) {
+      final msg = switch (result.block) {
+        OnlineBlock.lowBalance => 'الرصيد غير كافٍ لتفعيل الاستقبال',
+        OnlineBlock.rejected => 'الحساب مرفوض — راجع الإدارة',
+        OnlineBlock.pending => 'الحساب بانتظار التوثيق',
+        OnlineBlock.locationRequired => 'يلزم موقعك الحالي لتفعيل الاستقبال',
+        OnlineBlock.none => 'تعذّر تغيير الحالة',
+      };
+      AppSnackBar.showError(context, msg);
+      return false;
+    }
+    return true;
+  } catch (_) {
+    if (context.mounted) {
+      AppSnackBar.showError(context, 'تعذّر تغيير حالة النشاط');
+    }
+    return false;
+  }
+}
+
+/// تُعرض مرة عند فتح الرئيسية إذا كان الاستقبال متوقفاً.
+Future<void> promptProviderActivationIfNeeded({
+  required BuildContext context,
+  required AppUser user,
+  Future<LocationResult> Function()? ensureSavedLocation,
+}) async {
+  if (!context.mounted || user.isOnline) return;
+  final workshop = _isWorkshopProvider(user);
+  final activate = await showDialog<bool>(
+    context: context,
+    barrierDismissible: false,
+    builder: (ctx) {
+      return AlertDialog(
+        title: Text(workshop ? 'تفعيل الورشة' : 'تفعيل الحساب'),
+        content: Text(
+          workshop
+              ? 'يجب تفعيل الورشة لاستلام الطلبات.'
+              : 'يجب تفعيل الحساب لاستلام الطلبات.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('لاحقاً'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('تفعيل'),
+          ),
+        ],
+      );
+    },
+  );
+  if (activate == true && context.mounted) {
+    final ok = await setProviderOnline(
+      context: context,
+      user: user,
+      online: true,
+      ensureSavedLocation: ensureSavedLocation,
+    );
+    if (ok && context.mounted) {
+      AppSnackBar.showSuccess(context, 'تم تفعيل الاستقبال');
+    }
+  }
+}
+
 /// مفتاح نشط/غير نشط للمزوّدين — عند الإيقاف لا تُوزَّع طلبات جديدة.
 class ProviderActiveSwitch extends StatefulWidget {
   const ProviderActiveSwitch({
@@ -373,57 +485,12 @@ class _ProviderActiveSwitchState extends State<ProviderActiveSwitch> {
     if (_busy) return;
     setState(() => _busy = true);
     try {
-      final scope = AppScope.of(context);
-      final ensureSavedLocation = widget.ensureSavedLocation;
-      if (value &&
-          widget.user.usesLiveLocation &&
-          !widget.user.hasSavedLiveGeo &&
-          ensureSavedLocation != null) {
-        final loc = await ensureSavedLocation();
-        if (!mounted) return;
-        if (loc.outcome != LocationOutcome.ok && !widget.user.hasSavedLiveGeo) {
-          AppSnackBar.showError(
-            context,
-            LocationService.messageFor(loc.outcome),
-            action: loc.outcome == LocationOutcome.deniedForever ||
-                    loc.outcome == LocationOutcome.servicesDisabled ||
-                    loc.outcome == LocationOutcome.insecureContext
-                ? SnackBarAction(
-                    label: loc.outcome == LocationOutcome.insecureContext
-                        ? 'حسناً'
-                        : 'الإعدادات',
-                    textColor: Colors.white,
-                    onPressed: () {
-                      if (loc.outcome == LocationOutcome.servicesDisabled) {
-                        scope.location.openLocationSettings();
-                      } else if (loc.outcome !=
-                          LocationOutcome.insecureContext) {
-                        scope.location.openAppSettings();
-                      }
-                    },
-                  )
-                : null,
-          );
-          return;
-        }
-      }
-      final result = await scope.users.setOnline(widget.user.id, value);
-      if (!mounted) return;
-      if (!result.ok) {
-        final msg = switch (result.block) {
-          OnlineBlock.lowBalance => 'الرصيد غير كافٍ لتفعيل الاستقبال',
-          OnlineBlock.rejected => 'الحساب مرفوض — راجع الإدارة',
-          OnlineBlock.pending => 'الحساب بانتظار التوثيق',
-          OnlineBlock.locationRequired =>
-            'يلزم موقعك الحالي لتفعيل الاستقبال',
-          OnlineBlock.none => 'تعذّر تغيير الحالة',
-        };
-        AppSnackBar.showError(context, msg);
-      }
-    } catch (_) {
-      if (mounted) {
-        AppSnackBar.showError(context, 'تعذّر تغيير حالة النشاط');
-      }
+      await setProviderOnline(
+        context: context,
+        user: widget.user,
+        online: value,
+        ensureSavedLocation: widget.ensureSavedLocation,
+      );
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -454,11 +521,14 @@ class _ProviderActiveSwitchState extends State<ProviderActiveSwitch> {
         ),
         const SizedBox(width: 4),
         SizedBox(
-          height: 28,
-          child: Switch.adaptive(
-            value: online,
-            onChanged: _busy ? null : _toggle,
-            materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          height: 32,
+          child: FittedBox(
+            fit: BoxFit.contain,
+            child: Switch.adaptive(
+              value: online,
+              onChanged: _busy ? null : _toggle,
+              materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
           ),
         ),
       ],
@@ -645,44 +715,27 @@ String jobStatusLabel(
 }
 
 (Color, Color) jobStatusColors(JobStatus status, {bool isParts = false}) {
-  if (isParts) {
-    switch (status) {
-      case JobStatus.completed:
-      case JobStatus.rated:
-        return (AppColors.emeraldDeep, AppColors.emeraldTint);
-      case JobStatus.cancelled:
-        return (AppColors.danger, AppColors.dangerTint);
-      case JobStatus.noTechnician:
-        return (const Color(0xFF92400E), AppColors.amberTint);
-      case JobStatus.inProgress:
-      case JobStatus.finalQuote:
-        return (AppColors.emeraldDeep, AppColors.emeraldTint);
-      case JobStatus.quoted:
-      case JobStatus.providerQueued:
-      case JobStatus.enRoute:
-      case JobStatus.arrived:
-        return (const Color(0xFF92400E), AppColors.amberTint);
-      default:
-        return (AppColors.inkSoft, AppColors.recessed);
-    }
-  }
   switch (status) {
     case JobStatus.completed:
     case JobStatus.rated:
-    case JobStatus.inProgress:
       return (AppColors.emeraldDeep, AppColors.emeraldTint);
     case JobStatus.cancelled:
       return (AppColors.danger, AppColors.dangerTint);
     case JobStatus.noTechnician:
-      return (const Color(0xFF92400E), AppColors.amberTint);
-    case JobStatus.enRoute:
+      return (AppColors.amberDeep, AppColors.amberTint);
     case JobStatus.arrived:
+    case JobStatus.inProgress:
     case JobStatus.finalQuote:
-    case JobStatus.providerQueued:
+      return (AppColors.emeraldDeep, AppColors.emeraldTint);
+    case JobStatus.enRoute:
+      return (AppColors.azure, AppColors.azureTint);
     case JobStatus.quoted:
-      return (const Color(0xFF92400E), AppColors.amberTint);
+    case JobStatus.providerQueued:
+      return (AppColors.slate, AppColors.petrolTint);
+    case JobStatus.comparing:
+      return (AppColors.amberDeep, AppColors.amberTint);
     default:
-      return (AppColors.inkSoft, AppColors.recessed);
+      return (AppColors.inkSoft, AppColors.azureTint);
   }
 }
 

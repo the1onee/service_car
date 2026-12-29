@@ -118,4 +118,25 @@ describe('firestore.rules smoke', () => {
     assert.match(rules, /subject\.size\(\)\s*<=\s*200/);
     assert.match(rules, /body\.size\(\)\s*<=\s*5000/);
   });
+
+  it('lets the customer ping dispatch without opening job fields', () => {
+    assert.match(rules, /function customerDispatchPing\(\)/);
+    assert.match(rules, /hasOnly\(\['dispatchPingAt'\]\)/);
+    assert.match(rules, /customerDispatchPing\(\)/);
+  });
+
+  it('jobOffers create is admin-only; providers cannot inject offers', () => {
+    assert.match(
+      rules,
+      /match \/jobOffers\/\{offerId\}[\s\S]*allow create:\s*if adminCanWrite\('orders'\);/,
+    );
+    assert.doesNotMatch(
+      rules,
+      /match \/jobOffers\/\{offerId\}[\s\S]*?allow create: if adminCanWrite\('orders'\)\s*\|\|/,
+    );
+  });
+
+  it('otpSessions stay closed to every client', () => {
+    assert.match(rules, /match \/otpSessions\/\{id\}[\s\S]*allow read, write:\s*if false;/);
+  });
 });

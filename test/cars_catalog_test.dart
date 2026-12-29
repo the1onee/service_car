@@ -1,6 +1,7 @@
 import 'package:barrr/features/customer/customer_request_shared.dart';
 import 'package:barrr/models/vehicle_type.dart';
 import 'package:barrr/services/cars_catalog.dart';
+import 'package:barrr/services/specialties_catalog.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -13,18 +14,28 @@ void main() {
       brandEn: 'Toyota',
       nameAr: 'كورولا',
       nameEn: 'Corolla',
+      origin: 'japanese',
     ),
     CarOption(
       id: 'toyota_camry',
       brandId: 'toyota',
       brandAr: 'تويوتا',
       nameAr: 'كامري',
+      origin: 'japanese',
     ),
     CarOption(
       id: 'hyundai_elantra',
       brandId: 'hyundai',
       brandAr: 'هيونداي',
       nameAr: 'إلنترا',
+      origin: 'korean',
+    ),
+    CarOption(
+      id: 'chevrolet_tahoe',
+      brandId: 'chevrolet',
+      brandAr: 'شفروليه',
+      nameAr: 'تاهو',
+      origin: 'american',
     ),
   ];
   List<String> ids(String query, [List<String> brandIds = const []]) => [
@@ -42,7 +53,72 @@ void main() {
   test('الاختصاص يحصر السيارات بشركاته والفارغ يعرض الكل', () {
     expect(ids('', ['hyundai']), ['hyundai_elantra']);
     expect(ids('كورولا', ['hyundai']), isEmpty);
-    expect(ids('').length, 3);
+    expect(ids('').length, 4);
+  });
+
+  test('اختصاص ياباني يظهر تويوتا ولا يظهر شفروليه', () {
+    expect(ids('', ['toyota']), ['toyota_corolla', 'toyota_camry']);
+    expect(ids('', ['toyota']).contains('chevrolet_tahoe'), isFalse);
+  });
+
+  test('اختصاص أمريكي بلا شركات يظهر شفروليه فقط من المنشأ', () {
+    expect(
+      [
+        for (final c in filterCars(cars, origin: 'american')) c.id,
+      ],
+      ['chevrolet_tahoe'],
+    );
+    expect(
+      [
+        for (final c in filterCars(cars, origin: 'japanese')) c.id,
+      ],
+      ['toyota_corolla', 'toyota_camry'],
+    );
+  });
+
+  test('منشأ الاختصاص من الاسم حتى لو المعرّف خاطئ', () {
+    expect(
+      specialtyOriginOf('parts_electric', 'قطع غيار السيارات الأمريكية'),
+      'american',
+    );
+    expect(specialtyOriginOf('part_koran', 'قطع غيار السيارات الكورية'), 'korean');
+    expect(specialtyOriginOf('german_parts', 'قطع غيار ألمانية'), 'european');
+    expect(specialtyOriginOf('spec_x', 'قطع غيار السيارات الصينية'), 'chinese');
+    expect(specialtyOriginOf('old_car', 'سيارات قديمة'), '');
+  });
+
+  test('شركة بلا حقل منشأ تُفلتر من معرّفها', () {
+    final noOrigin = [
+      CarOption(
+        id: 'chevrolet_tahoe',
+        brandId: 'chevrolet',
+        brandAr: 'شفروليه',
+        nameAr: 'تاهو',
+      ),
+      CarOption(
+        id: 'toyota_corolla',
+        brandId: 'toyota',
+        brandAr: 'تويوتا',
+        nameAr: 'كورولا',
+      ),
+    ];
+    expect(
+      [
+        for (final c in filterCars(noOrigin, origin: 'american')) c.id,
+      ],
+      ['chevrolet_tahoe'],
+    );
+  });
+
+  test('حفظ السيارة يعيدها كما هي', () {
+    final saved = SavedCustomerCar.fromCar(
+      cars.first,
+      year: '2020',
+      specialtyId: 'parts_japanese',
+    );
+    expect(saved.toCar().id, 'toyota_corolla');
+    expect(saved.year, '2020');
+    expect(SavedCustomerCar.tryParse(saved.toMap())?.modelId, 'toyota_corolla');
   });
 
   const sedan = VehicleType(id: 'sedan', nameAr: 'صالون');
@@ -136,5 +212,35 @@ void main() {
     await openWith(() => Future<List<CarOption>>.error(Exception('offline')));
     expect(find.text('تعذر تحميل السيارات. إعادة المحاولة'), findsOneWidget);
     expect(find.textContaining('لا توجد سيارات في القائمة حالياً'), findsNothing);
+  });
+
+  testWidgets('طلب القطع: اختصاص ثم سيارة بلا شركة، والياباني يخفي شفروليه',
+      (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Column(
+            children: [
+              const RequestFormLabel('الاختصاص'),
+              const RequestFormLabel('السيارة'),
+              CarPickerField(
+                value: null,
+                brandIds: const ['toyota'],
+                loader: () async => cars,
+                onChanged: (_) {},
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    expect(find.text('الشركة'), findsNothing);
+    expect(find.text('الاختصاص'), findsOneWidget);
+    expect(find.text('السيارة'), findsOneWidget);
+
+    await tester.tap(find.byType(CarPickerField));
+    await tester.pumpAndSettle();
+    expect(find.text('تويوتا كورولا'), findsOneWidget);
+    expect(find.textContaining('شفروليه'), findsNothing);
   });
 }

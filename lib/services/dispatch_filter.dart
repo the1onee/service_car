@@ -90,6 +90,8 @@ int? parseDispatchCarYear(String? raw) {
 }
 
 /// تصفية وترتيب المرشحين بدالة نقية (pure) قابلة للاختبار.
+/// التوزيع الفعلي يتم على السيرفر (`dispatch_filter.js`) ويقرأ نصف القطر من الإعدادات.
+/// هذه النسخة تبقى للعقد والاختبارات، وتستخدم ثوابت [AppConstants] الافتراضية.
 /// تُرجع قائمة مرتبة بالمسافة (الأقرب أولاً) ومحدودة بعدد أقصى.
 List<DispatchCandidate> filterAndRankCandidates({
   required List<DispatchCandidate> all,
@@ -175,4 +177,71 @@ List<DispatchCandidate> filterAndRankCandidates({
     return specialized.sublist(0, limit);
   }
   return specialized;
+}
+
+/// سبب استبعاد مرشح واحد — مطابق لـ dispatch_filter.js.
+String candidateSkipReason(DispatchCandidate t, DispatchFilter filter) {
+  final maxMatchKm = filter.isPartsOrder
+      ? AppConstants.maxPartsMatchKm
+      : AppConstants.maxMatchKm;
+  if (!t.online) return 'offline';
+  if (!t.verified) return 'unverified';
+  if (!filter.isPartsOrder) {
+    if (!t.isWorkshop && t.wallet < filter.minWallet) return 'wallet';
+  }
+  if (filter.usedProviderIds.contains(t.id)) return 'used';
+  if (!(t.isWorkshop && filter.isPartsOrder)) {
+    if (t.serviceIds.isNotEmpty && !t.serviceIds.contains(filter.serviceId)) {
+      return 'service';
+    }
+  }
+  if (!t.km.isFinite || t.km > maxMatchKm) return 'distance';
+  if (!t.isWorkshop) {
+    final needed = filter.vehicleTypeId;
+    if (needed != null &&
+        needed.isNotEmpty &&
+        t.vehicleTypeIds.isNotEmpty &&
+        !t.vehicleTypeIds.contains(needed)) {
+      return 'vehicle';
+    }
+  }
+  final hasCoverage = t.carBrandIds.isNotEmpty || t.carModelIds.isNotEmpty;
+  if (filter.carBrandId.isNotEmpty &&
+      hasCoverage &&
+      !t.carBrandIds.contains(filter.carBrandId) &&
+      !t.carModelIds.contains(filter.carModelId)) {
+    return 'coverage';
+  }
+  if (filter.isPartsOrder) {
+    final year = parseDispatchCarYear(filter.carYear);
+    final from = t.yearFrom;
+    final to = t.yearTo;
+    if (year == null || from == null || to == null) return 'year';
+    final lo = from <= to ? from : to;
+    final hi = from <= to ? to : from;
+    if (year < lo || year > hi) return 'year';
+    if (filter.specialtyId.isNotEmpty &&
+        !t.specialtyIds.contains(filter.specialtyId)) {
+      return 'specialty';
+    }
+  }
+  return '';
+}
+
+/// السبب الأكثر تكراراً عندما لا يبقى مرشح.
+String dominantSkipReason(List<DispatchCandidate> all, DispatchFilter filter) {
+  if (filterAndRankCandidates(all: all, filter: filter).isNotEmpty) return '';
+  if (all.isEmpty) return 'none';
+  final counts = <String, int>{};
+  for (final t in all) {
+    final reason = candidateSkipReason(t, filter);
+    final key = reason.isEmpty ? 'none' : reason;
+    counts[key] = (counts[key] ?? 0) + 1;
+  }
+  final ranked = counts.entries.toList()
+    ..sort((a, b) {
+      final byCount = b.value.compareTo(a.value);
+      return byCount != 0 ? byCount : a.key.compareTo(b.key);
+    });
+  return ranked.first.key;
 }

@@ -290,6 +290,62 @@ describe('Firestore rules', () => {
     );
   });
 
+  it('customer can ping dispatchPingAt without changing job status', async () => {
+    await seed({
+      'users/c1': {
+        role: 'customer',
+        name: 'عميل',
+        walletBalance: 0,
+        verified: true,
+        verificationStatus: 'approved',
+        ratingCount: 0,
+      },
+      'jobs/jping': {
+        customerId: 'c1',
+        technicianId: null,
+        serviceId: 'wash',
+        status: 'dispatching',
+      },
+    });
+    const db = testEnv.authenticatedContext('c1').firestore();
+    await assertSucceeds(
+      updateDoc(doc(db, 'jobs/jping'), { dispatchPingAt: serverTimestamp() }),
+    );
+    await assertFails(
+      updateDoc(doc(db, 'jobs/jping'), {
+        dispatchPingAt: serverTimestamp(),
+        status: 'completed',
+      }),
+    );
+  });
+
+  it('provider cannot create a job offer', async () => {
+    await seed({
+      'users/t1': {
+        role: 'technician',
+        name: 'فني',
+        walletBalance: 20000,
+        verified: true,
+        verificationStatus: 'approved',
+        ratingCount: 0,
+      },
+      'jobs/joffer': {
+        customerId: 'c1',
+        technicianId: null,
+        serviceId: 'wash',
+        status: 'offerPending',
+      },
+    });
+    const db = testEnv.authenticatedContext('t1').firestore();
+    await assertFails(
+      setDoc(doc(db, 'jobOffers/injected'), {
+        jobId: 'joffer',
+        technicianId: 't1',
+        status: 'submitted',
+      }),
+    );
+  });
+
   it('customer can create own job in dispatching', async () => {
     await seed({
       'users/c1': {
