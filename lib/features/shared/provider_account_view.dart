@@ -320,7 +320,7 @@ class _ProviderAccountViewState extends State<ProviderAccountView> {
                                   ),
                                   title: const Text('منبّه الطلبات'),
                                   subtitle: const Text(
-                                    'فعّل الأذونات وتجاهل توفير البطارية حتى يبقى التطبيق متصلاً ويظهر منبّه الطلب مع صوت عند قفل الهاتف.',
+                                    'فعّل الأذونات وتجاهل توفير البطارية حتى يظهر منبّه الطلب مع صوت عند قفل الهاتف.',
                                   ),
                                   onTap: fcm.openOverlaySettings,
                                 ),

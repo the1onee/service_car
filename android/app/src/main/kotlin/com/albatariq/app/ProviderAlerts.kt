@@ -62,8 +62,8 @@ internal object ProviderAlerts {
     private const val PROVIDER_CHANNEL = "provider_requests_v2"
     private const val LEGACY_PROVIDER_CHANNEL = "provider_requests_v1"
     private const val CUSTOMER_CHANNEL = "customer_quotes_v2"
-    private const val ONLINE_CHANNEL = "provider_online_v1"
     private const val TAG_PREFIX = "barrr.provider:"
+    private const val INCOMING_ID = 43
     private const val ACTION_OPEN = "com.albatariq.app.OPEN_PROVIDER_OFFER"
     private const val ACTION_INCOMING = "com.albatariq.app.INCOMING_PROVIDER_OFFER"
     private const val PREFS = "barrr.provider.alerts"
@@ -130,12 +130,6 @@ internal object ProviderAlerts {
         return notifications(context).canUseFullScreenIntent()
     }
 
-    fun isProvider(context: Context): Boolean = preferences(context).getBoolean(PROVIDER, false)
-
-    fun hasSession(context: Context): Boolean =
-        preferences(context).getString(UID, null).isNullOrBlank().not() &&
-            preferences(context).contains(NONCE)
-
     fun createChannels(context: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         fun sound(resId: Int): Uri = Uri.Builder().scheme("android.resource")
@@ -167,12 +161,8 @@ internal object ProviderAlerts {
                 enableVibration(true)
                 setSound(sound(R.raw.offer_penguin), alarm)
             },
-            NotificationChannel(ONLINE_CHANNEL, "الورشة متصلة", NotificationManager.IMPORTANCE_LOW).apply {
-                description = "تبقى الورشة جاهزة لاستقبال الطلبات بعد إغلاق التطبيق"
-                setSound(null, null)
-                enableVibration(false)
-            },
         ))
+        manager.deleteNotificationChannel("provider_online_v1")
     }
 
     // Only these three alerts open the screen. A status update such as inProgress
@@ -192,7 +182,6 @@ internal object ProviderAlerts {
             if (prefs.getBoolean(PROVIDER, false) != provider) {
                 prefs.edit().putBoolean(PROVIDER, provider).apply()
             }
-            if (provider) ProviderOnlineService.ensure(context) else ProviderOnlineService.stop(context)
             return
         }
         prefs.edit().remove(UID).remove(NONCE).remove(PENDING_OPEN).remove(LAST_CLICK).apply {
@@ -202,15 +191,11 @@ internal object ProviderAlerts {
                 putBoolean(PROVIDER, provider)
             }
         }.apply()
+        lastIncoming?.let { notifications(context).cancel(it.offer.tag, INCOMING_ID) }
         lastIncoming = null
         if (uid == null) incomingActivity?.finish()
         stopIncomingSound()
-        if (uid != null) {
-            createChannels(context)
-            if (provider) ProviderOnlineService.ensure(context) else ProviderOnlineService.stop(context)
-        } else {
-            ProviderOnlineService.stop(context)
-        }
+        if (uid != null) createChannels(context)
     }
 
     fun promptBackgroundAccess(activity: Activity): Boolean {
@@ -372,43 +357,6 @@ internal object ProviderAlerts {
         }
     }
 
-    fun presentFromService(context: Context, intent: Intent) {
-        val incoming = incomingFrom(intent) ?: lastIncoming ?: return
-        if (incoming.offer.expired) return
-        lastIncoming = incoming
-        try {
-            context.startActivity(incomingIntent(context, incoming))
-        } catch (e: RuntimeException) {
-            Log.w(LOG_TAG, "Could not open offer screen", e)
-        }
-    }
-
-    fun foregroundNotification(context: Context, incomingIntent: Intent?): Notification {
-        createChannels(context)
-        val incoming = incomingIntent?.let(::incomingFrom) ?: lastIncoming
-        val tap = if (incoming != null && !incoming.offer.expired) {
-            pendingIncoming(context, incoming)
-        } else {
-            PendingIntent.getActivity(
-                context,
-                0,
-                Intent(context, MainActivity::class.java).apply {
-                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
-                },
-                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-            )
-        }
-        // Keep this silent. A second high-priority notice shows as another "طلب جديد".
-        return Notification.Builder(context, ONLINE_CHANNEL)
-            .setSmallIcon(android.R.drawable.ic_popup_reminder)
-            .setContentTitle("متصل وبانتظار الطلبات")
-            .setContentText("حسابك نشط. يظهر الطلب الجديد حتى مع إغلاق التطبيق.")
-            .setContentIntent(tap)
-            .setOngoing(true)
-            .setCategory(Notification.CATEGORY_SERVICE)
-            .build()
-    }
-
     fun bindIncoming(activity: Activity, intent: Intent): Incoming? {
         if (intent.action != ACTION_INCOMING) return null
         val incoming = incomingFrom(intent) ?: return null
@@ -489,8 +437,10 @@ internal object ProviderAlerts {
         lastIncoming = null
         incomingActivity?.finish()
         stopIncomingSound()
-        if (incoming != null) cancelAlarmClock(context, incoming)
-        if (preferences(context).getBoolean(PROVIDER, false)) ProviderOnlineService.ensure(context)
+        if (incoming != null) {
+            cancelAlarmClock(context, incoming)
+            notifications(context).cancel(incoming.offer.tag, INCOMING_ID)
+        }
     }
 
     private fun incomingFrom(intent: Intent): Incoming? {
@@ -688,16 +638,37 @@ internal object ProviderAlerts {
         wakeScreen(context)
         scheduleAlarmClock(context, incoming)
         startIncomingSound(context, incoming)
-        // Customers use the same foreground-service launch as workshops. A direct
-        // start from the push receiver is blocked while the app is in the background.
-        ProviderOnlineService.ring(context, incomingIntent(context, incoming))
-        clearExtraNotifications(context)
+        postIncomingNotification(context, incoming)
+        try {
+            context.startActivity(incomingIntent(context, incoming))
+        } catch (e: RuntimeException) {
+            Log.w(LOG_TAG, "Could not open offer screen", e)
+        }
+        clearExtraNotifications(context, incoming.offer.tag)
     }
 
-    private fun clearExtraNotifications(context: Context) {
+    private fun postIncomingNotification(context: Context, incoming: Incoming) {
+        createChannels(context)
+        val channel = if (incoming.offer.kind == "quote") CUSTOMER_CHANNEL else PROVIDER_CHANNEL
+        val fullScreen = pendingIncoming(context, incoming)
+        val notification = Notification.Builder(context, channel)
+            .setSmallIcon(android.R.drawable.ic_popup_reminder)
+            .setContentTitle(incoming.title.ifBlank { badge(incoming.offer.kind) })
+            .setContentText(incoming.body)
+            .setContentIntent(fullScreen)
+            .setFullScreenIntent(fullScreen, true)
+            .setCategory(Notification.CATEGORY_ALARM)
+            .setVisibility(Notification.VISIBILITY_PUBLIC)
+            .setAutoCancel(true)
+            .setTimeoutAfter(SCREEN_MS)
+            .build()
+        notifications(context).notify(incoming.offer.tag, INCOMING_ID, notification)
+    }
+
+    private fun clearExtraNotifications(context: Context, keepTag: String) {
         val nm = notifications(context)
         nm.activeNotifications.forEach { posted ->
-            if (posted.id != ProviderOnlineService.ID) nm.cancel(posted.tag, posted.id)
+            if (posted.id != INCOMING_ID || posted.tag != keepTag) nm.cancel(posted.tag, posted.id)
         }
     }
 
