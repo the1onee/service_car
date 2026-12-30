@@ -124,6 +124,23 @@ class QuoteCompareList extends StatelessWidget {
                         const SizedBox(height: 10),
                         FilledButton(
                           onPressed: () async {
+                            final providerName = q.technicianName ??
+                                (oil
+                                    ? 'ورشة زيوت'
+                                    : wash
+                                        ? 'مغسل'
+                                        : tow
+                                            ? 'سطحة'
+                                            : 'فني');
+                            final priceLabel = q.initialPrice == null
+                                ? '-'
+                                : formatIqd(q.initialPrice!);
+                            final confirmed = await confirmCustomerOfferAccept(
+                              context,
+                              providerName: providerName,
+                              priceLabel: priceLabel,
+                            );
+                            if (!confirmed || !context.mounted) return;
                             AppSoundService.playAcceptClient();
                             try {
                               final ok = await AppScope.of(context)
@@ -156,4 +173,31 @@ class QuoteCompareList extends StatelessWidget {
       },
     );
   }
+}
+
+Future<bool> confirmCustomerOfferAccept(
+  BuildContext context, {
+  required String providerName,
+  required String priceLabel,
+}) async {
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (context) {
+      return AlertDialog(
+        title: const Text('تأكيد قبول العرض'),
+        content: Text('هل تريد قبول عرض $providerName بسعر $priceLabel؟'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('تراجع'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('تأكيد'),
+          ),
+        ],
+      );
+    },
+  );
+  return ok == true;
 }

@@ -4,6 +4,7 @@ import 'package:barrr/core/app_sound.dart';
 import 'package:barrr/core/app_svg_icons.dart';
 import 'package:barrr/core/theme.dart';
 import 'package:barrr/features/customer/customer_search_wait.dart';
+import 'package:barrr/features/customer/quote_compare_list.dart';
 import 'package:barrr/features/shared/field_ui.dart';
 import 'package:barrr/models/job.dart';
 import 'package:barrr/models/job_offer.dart';
@@ -99,6 +100,14 @@ class PartsOffersSection extends StatelessWidget {
                         job.status != JobStatus.inProgress &&
                         job.status != JobStatus.completed,
                     onAccept: () async {
+                      final confirmed = await confirmCustomerOfferAccept(
+                        context,
+                        providerName: q.technicianName ?? 'ورشة',
+                        priceLabel: q.initialPrice == null
+                            ? '—'
+                            : formatIqd(q.initialPrice!),
+                      );
+                      if (!confirmed || !context.mounted) return;
                       AppSoundService.playAcceptClient();
                       await AppScope.of(context).dispatch.selectOffer(
                             jobId: job.id,
